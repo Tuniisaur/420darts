@@ -1,17 +1,7 @@
 import pack from './audioPack.json';
 import { callerSound, callerPreview } from './dartsCaller.js';
 
-const clips=new Map();
-let voiceClip,holding=false,pending=[],retry=[],voiceRetry=null;
-function clipAt(path){
- if(!clips.has(path)){const audio=new Audio(path);audio.preload='auto';clips.set(path,audio)}
- return clips.get(path);
-}
-function playFile(path){
- const audio=clipAt(path);
- audio.pause();audio.currentTime=0;audio.volume=1;
- return audio.play();
-}
+let voiceClip,holding=false,pending=[],voiceRetry=null;
 function dispatch(action){
  if(holding){pending.push(action);return}
  action();
@@ -19,7 +9,7 @@ function dispatch(action){
 export function installAudioGestures(){
  const down=()=>{holding=true};
  const up=()=>{holding=false;const actions=pending;pending=[];actions.forEach(fn=>fn())};
- const click=()=>{const actions=retry;retry=[];actions.forEach(fn=>fn());if(voiceRetry){const action=voiceRetry;voiceRetry=null;action()}};
+ const click=()=>{if(voiceRetry){const action=voiceRetry;voiceRetry=null;action()}};
  window.addEventListener('pointerdown',down,true);
  window.addEventListener('pointerup',up,true);
  window.addEventListener('pointercancel',up,true);
@@ -27,26 +17,9 @@ export function installAudioGestures(){
  return()=>{
   window.removeEventListener('pointerdown',down,true);window.removeEventListener('pointerup',up,true);
   window.removeEventListener('pointercancel',up,true);window.removeEventListener('click',click,true);
-  holding=false;pending=[];retry=[];voiceRetry=null;
-  for(const audio of clips.values())audio.pause();
+  holding=false;pending=[];voiceRetry=null;voiceClip?.pause();
   window.speechSynthesis?.cancel();
  };
-}
-function safePlay(path,fallback,canRetry=true){
- try{
-  const result=playFile(path);
-  result?.catch(error=>{
-   if(canRetry&&error.name==='NotAllowedError'){retry.push(()=>safePlay(path,fallback,false));return}
-   fallback?.();
-  });
- }catch{fallback?.()}
-}
-export function playCue(kind){
- dispatch(()=>{
-  const fallback='/audio/'+kind+'.wav',custom=pack.effects?.[kind];
-  if(typeof custom==='string'&&custom.startsWith('/audio/'))safePlay(custom,()=>safePlay(fallback));
-  else safePlay(fallback);
- });
 }
 function speakFallback(text,arena){
  if(!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window))return;
@@ -88,9 +61,6 @@ export function announceScore({score,bust,win,is180,style,zone,number,bySector})
 export function announceCallerTurn(score){
  const clip=callerSound({score},false);
  if(clip)dispatch(()=>playVoice(clip,null));
-}
-export async function testSound(){
- try{await playFile('/audio/bull.wav');return true}catch{return false}
 }
 export async function testVoice(style){
  const caller=style==='caller'?callerPreview():null;

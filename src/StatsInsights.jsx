@@ -16,7 +16,7 @@ export function playerInsights(history, name) {
   const points = [...rounds.values()].reduce((s, group) => s + (group.some(d => d.bust) ? 0 : group.reduce((v,d) => v + d.score, 0)), 0);
   return { id:m.id, date:m.date, average:darts.length ? Math.round(points / darts.length * 30) / 10 : null };
  });
- const attempts = logs.filter(d => d.doubleAttempt === true || finish(d));
+ const attempts = logs.filter(d => d.doubleAttempt === true && !!d.doubleTarget);
  const hits = attempts.filter(d => d.doubleTarget ? (d.doubleTarget === 'bull' ? d.zone === 'bull' : d.zone === 'double' && String(d.number) === d.doubleTarget) : finish(d)).length;
  const pressure = logs.filter(d => canFinishInOne(d.remainingBefore));
  const pressureHits = pressure.filter(finish).length;
@@ -74,7 +74,7 @@ function FormChart({trend}) {
 export function PlayerInsights({history,name}) {
  const d=useMemo(()=>playerInsights(history,name),[history,name]);
  return <div className="insights-grid"><Heatmap data={d}/><FormChart trend={d.trend}/>
- <section className="advanced-panel insight-panel"><div className="setup-section-title">PRECISIONE SUI DOPPI <span>OBIETTIVO DICHIARATO</span></div><div className="insight-number">{percent(d.hits,d.attempts)}</div><p>{d.hits} doppi centrati su {d.attempts} tentativi registrati</p><small className="stats-footnote">Seleziona il doppio mirato prima del lancio. Le chiusure valide sono incluse automaticamente. I vecchi errori senza bersaglio non sono conteggiati.</small></section>
+ <section className="advanced-panel insight-panel"><div className="setup-section-title">PRECISIONE SUI DOPPI <span>OBIETTIVO DICHIARATO</span></div><div className="insight-number">{percent(d.hits,d.attempts)}</div><p>{d.hits} doppi centrati su {d.attempts} tentativi registrati</p><small className="stats-footnote">Disponibile per i lanci storici con doppio mirato registrato. Per i nuovi lanci la precisione sul doppio mirato non è rilevabile. Le opportunità di chiusura restano visibili nel pannello sotto pressione.</small></section>
  <section className="advanced-panel insight-panel"><div className="setup-section-title">SOTTO PRESSIONE <span>CHIUSURA A 1 DARTO</span></div><div className="insight-number">{percent(d.pressureHits,d.pressure)}</div><p>{d.pressureHits} chiusure su {d.pressure} opportunità</p><small className="stats-footnote">Ogni lancio con una chiusura possibile in una freccetta conta come opportunità.</small></section></div>;
 }
 export function PlayerComparison({history,names}) {

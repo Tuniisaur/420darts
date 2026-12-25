@@ -353,3 +353,8 @@ button.setting-row { cursor: pointer; }
 
 .audio-tests{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px}
 .audio-tests [role=status]{flex-basis:100%;font-size:12px;color:#b5bcaf}
+
+.settings-reset{margin:18px 0;padding:16px;border:1px solid #ff887b55;background:#211918;border-radius:10px}
+.settings-reset p{font-size:13px;line-height:1.55;color:#c3b9b2}
+.settings-reset button{min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer;font-weight:600}
+.abort-dialog-actions button:disabled{opacity:.5;cursor:default}

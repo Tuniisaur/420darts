@@ -1,7 +1,7 @@
 import pack from './audioPack.json';
 
 const clips=new Map();
-let voiceClip,holding=false,pending=[],retry=[];
+let voiceClip,holding=false,pending=[],retry=[],voiceRetry=null;
 function clipAt(path){
  if(!clips.has(path)){const audio=new Audio(path);audio.preload='auto';clips.set(path,audio)}
  return clips.get(path);
@@ -18,7 +18,7 @@ function dispatch(action){
 export function installAudioGestures(){
  const down=()=>{holding=true};
  const up=()=>{holding=false;const actions=pending;pending=[];actions.forEach(fn=>fn())};
- const click=()=>{const actions=retry;retry=[];actions.forEach(fn=>fn())};
+ const click=()=>{const actions=retry;retry=[];actions.forEach(fn=>fn());if(voiceRetry){const action=voiceRetry;voiceRetry=null;action()}};
  window.addEventListener('pointerdown',down,true);
  window.addEventListener('pointerup',up,true);
  window.addEventListener('pointercancel',up,true);
@@ -26,7 +26,7 @@ export function installAudioGestures(){
  return()=>{
   window.removeEventListener('pointerdown',down,true);window.removeEventListener('pointerup',up,true);
   window.removeEventListener('pointercancel',up,true);window.removeEventListener('click',click,true);
-  holding=false;pending=[];retry=[];
+  holding=false;pending=[];retry=[];voiceRetry=null;
   for(const audio of clips.values())audio.pause();
   window.speechSynthesis?.cancel();
  };
@@ -47,36 +47,49 @@ export function playCue(kind){
   else safePlay(fallback);
  });
 }
-function speak(text,arena){
+function speakFallback(text,arena){
  if(!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window))return;
  try{
   const speech=new SpeechSynthesisUtterance(text);
-  speech.lang=arena?'en-GB':'it-IT';speech.rate=arena?.82:.95;speech.pitch=arena?.85:1;
-  const prefix=arena?'en-gb':'it';
-  const voice=window.speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith(prefix));
-  if(voice)speech.voice=voice;
-  voiceClip?.pause();window.speechSynthesis.cancel();window.speechSynthesis.speak(speech);
+  speech.lang=arena?'en-GB':'it-IT';
+  window.speechSynthesis.cancel();window.speechSynthesis.speak(speech);
  }catch{}
 }
-export function announceScore({score,remaining,bust,win,is180,player,style}){
+// Reuse one media element so mobile browsers retain its playback permission.
+function playVoice(path,fallback,allowRetry=true){
+ try{
+  voiceClip ||= new Audio();
+  voiceClip.pause();voiceClip.src=path;voiceClip.volume=1;
+  window.speechSynthesis?.cancel();
+  const result=voiceClip.play();
+  return Promise.resolve(result).then(()=>true).catch(error=>{
+   if(error.name==='AbortError')return false;
+   if(error.name==='NotAllowedError'&&allowRetry){
+    voiceRetry=()=>playVoice(path,fallback,false);return false;
+   }
+   fallback?.();return false;
+  });
+ }catch{fallback?.();return Promise.resolve(false)}
+}
+export function announceScore({score,bust,win,is180,style}){
  dispatch(()=>{
-  const arena=style==='arena',event=win?'win':bust?'bust':is180?'180':null;
-  const path=event?pack.voiceEvents?.[event]:pack.scores?.[score];
-  const text=arena?(win?'Game shot! '+player+' wins!':bust?'No score!':is180?'One hundred and eighty!':score+' points. '+remaining+' remaining.'):
-   (win?player+', vittoria!':bust?'Fuori punteggio. Turno annullato.':is180?'Centottanta!':score+' punti. Restano '+remaining+'.');
-  if(typeof path==='string'&&path.startsWith('/audio/')){
-   voiceClip?.pause();voiceClip=clipAt(path);window.speechSynthesis?.cancel();safePlay(path,()=>speak(text,arena));
-  }else speak(text,arena);
+  const arena=style==='arena',language=arena?'en':'it',event=win?'win':bust?'bust':is180?'180':null;
+  const custom=event?pack.voiceEvents?.[event]:pack.scores?.[score];
+  const key=event||(Number.isInteger(score)&&score>=0&&score<=60?String(score):null);
+  const text=arena?(win?'Game shot!':bust?'No score!':is180?'One hundred and eighty!':score+' points.'):
+   (win?'Vittoria!':bust?'Fuori punteggio.':is180?'Centottanta!':score+' punti.');
+  const path=typeof custom==='string'&&custom.startsWith('/audio/')?custom:key?'/audio/voice/'+language+'/'+key+'.wav':null;
+  if(path)playVoice(path,()=>speakFallback(text,arena));else speakFallback(text,arena);
  });
 }
 export async function testSound(){
  try{await playFile('/audio/bull.wav');return true}catch{return false}
 }
-export function testVoice(style){
- if(!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window))return false;
- speak(style==='arena'?'One hundred and eighty!':'Centottanta!',style==='arena');return true;
+export async function testVoice(style){
+ const arena=style==='arena';
+ return playVoice('/audio/voice/'+(arena?'en':'it')+'/180.wav',null,false);
 }
 export function readAudioSettings(){
- try{const s=JSON.parse(localStorage.getItem('darts.audioSettings')||'{}');return {sound:s.sound!==false,voice:s.voice===true,style:s.style==='it'?'it':'arena'}}
- catch{return {sound:true,voice:false,style:'arena'}}
+ try{const s=JSON.parse(localStorage.getItem('darts.audioSettings')||'{}');return {sound:s.sound!==false,voice:s.voice===true,style:s.style==='arena'?'arena':'it'}}
+ catch{return {sound:true,voice:false,style:'it'}}
 }

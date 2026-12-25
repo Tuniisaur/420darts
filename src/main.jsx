@@ -2,24 +2,27 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 import { ArrowLeft, ArrowRight, BarChart3, Crosshair, Maximize2, Minimize2, Play, RotateCcw, Settings, Sparkles, Undo2 } from 'lucide-react';
 import { supabase } from './supabase.js';
-import { NUMBERS, missResult, evaluateThrow } from './boardScoring.js';
+import { NUMBERS, missResult, evaluateThrow, offBoardPoint } from './boardScoring.js';
+import { playCue, announceScore, readAudioSettings } from './matchExperience.js';
 import './style.css';
 import './menu.css';
+import { PlayerInsights, PlayerComparison } from './StatsInsights.jsx';
 
 const BoardScene = React.lazy(() => import('./BoardScene.jsx'));
 function createId(){return globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}-${Math.random().toString(36).slice(2,10)}`}
-function BoardPanel({darts,onHit,activePlayer,liveScore,turn,won,turnBust,onUndo,onNext}){
- const [expanded,setExpanded]=useState(false);
+function BoardPanel({darts,lastTurn,onHit,activePlayer,liveScore,turn,won,turnBust,onUndo,onNext,doubleAttempt,onDoubleAttempt}){
+ const [expanded,setExpanded]=useState(false),[zoomTarget,setZoomTarget]=useState('');
+ const [replay,setReplay]=useState(null),[frame,setFrame]=useState(0);
  const panelRef=useRef(null),expandRef=useRef(null),closeRef=useRef(null);
+ const replaySource=darts.length?{darts,player:activePlayer,turn}:lastTurn;
  useEffect(()=>{
   if(!expanded)return;
   const previousOverflow=document.body.style.overflow;
-  document.body.style.overflow='hidden';
-  closeRef.current?.focus();
+  document.body.style.overflow='hidden';closeRef.current?.focus();
   const onKeyDown=event=>{
-   if(event.key==='Escape'){event.preventDefault();setExpanded(false);return}
+   if(event.key==='Escape'){event.preventDefault();setExpanded(false);setZoomTarget('');return}
    if(event.key!=='Tab')return;
-   const controls=[...panelRef.current.querySelectorAll('button:not(:disabled)')];
+   const controls=[...panelRef.current.querySelectorAll('button:not(:disabled),select:not(:disabled)')];
    if(!controls.length)return;
    if(event.shiftKey&&document.activeElement===controls[0]){event.preventDefault();controls.at(-1).focus()}
    else if(!event.shiftKey&&document.activeElement===controls.at(-1)){event.preventDefault();controls[0].focus()}
@@ -27,10 +30,36 @@ function BoardPanel({darts,onHit,activePlayer,liveScore,turn,won,turnBust,onUndo
   window.addEventListener('keydown',onKeyDown);
   return()=>{document.body.style.overflow=previousOverflow;window.removeEventListener('keydown',onKeyDown);requestAnimationFrame(()=>expandRef.current?.focus())};
  },[expanded]);
+ useEffect(()=>{
+  if(!replay)return;
+  const timer=setTimeout(()=>{
+   if(frame>=replay.darts.length)setReplay(null);
+   else setFrame(frame+1);
+  },800);
+  return()=>clearTimeout(timer);
+ },[replay,frame]);
+ const startReplay=()=>{
+  if(replay){setReplay(null);return}
+  if(replaySource?.darts.length){setZoomTarget('');setFrame(1);setReplay({...replaySource,darts:[...replaySource.darts]})}
+ };
+ const shown=replay?replay.darts.slice(0,frame):darts;
+ const replayTotal=shown.reduce((sum,d)=>sum+d.score,0);
  return <section ref={panelRef} className={'board-panel '+(expanded?'board-expanded':'')} role={expanded?'dialog':undefined} aria-modal={expanded?true:undefined} aria-label={expanded?'Bersaglio ingrandito':undefined}>
-  <div className="panel-top">{expanded?<><div className="expanded-board-score"><span>{activePlayer} · TURNO {turn}</span><strong aria-live="polite">{liveScore}</strong></div><button ref={closeRef} type="button" className="board-view-button" onClick={()=>setExpanded(false)}><Minimize2 size={17}/> Chiudi</button></>:<><span>BERSAGLIO</span><button ref={expandRef} type="button" className="board-view-button" onClick={()=>setExpanded(true)}><Maximize2 size={16}/> Ingrandisci</button></>}</div>
-  <div className="canvas-wrap"><React.Suspense fallback={<div className="canvas-loading">Caricamento bersaglio…</div>}><BoardScene darts={darts} onHit={onHit}/></React.Suspense><div className="board-shadow"/><div className="canvas-tip"><Crosshair size={13}/> Tocca sul bersaglio per segnare</div></div>
-  {expanded?<div className="expanded-board-actions"><button type="button" className="miss-btn" onClick={()=>onHit(missResult())} disabled={won||turnBust||darts.length>=3}>FUORI · 0</button><button type="button" className="undo-btn" onClick={onUndo} disabled={!darts.length||won}><Undo2 size={16}/> Annulla</button><button type="button" className="next-btn" onClick={onNext} disabled={darts.length<3&&!won&&!turnBust}>{won?'Nuova partita':'Prossimo turno'} <ArrowRight size={16}/></button></div>:<div className="board-caption"><span>STEEL TIP</span><span>● DOPPIO &nbsp; ● TRIPLO &nbsp; ● BULL</span></div>}
+  <div className="panel-top">{expanded?<><div className="expanded-board-score"><span>{activePlayer} · TURNO {turn}</span><strong aria-live="polite">{liveScore}</strong></div><button ref={closeRef} type="button" className="board-view-button" onClick={()=>{setExpanded(false);setZoomTarget("")}}><Minimize2 size={17}/> Chiudi</button></>:<><span>BERSAGLIO</span><button ref={expandRef} type="button" className="board-view-button" onClick={()=>setExpanded(true)}><Maximize2 size={16}/> Ingrandisci</button></>}</div>
+  <div className="canvas-wrap"><React.Suspense fallback={<div className="canvas-loading">Caricamento bersaglio…</div>}><BoardScene darts={shown} onHit={replay?()=>{}:onHit} zoomTarget={zoomTarget} replay={!!replay}/></React.Suspense><div className="board-shadow"/>{replay?<div className="canvas-tip replay-indicator" role="status">REPLAY · {replay.player} · {frame}/{replay.darts.length} · {replayTotal} PUNTI {shown.at(-1)?.zone==='miss'?'· FUORI':''}</div>:!expanded&&<div className="canvas-tip"><Crosshair size={13}/> Tocca sul bersaglio per segnare</div>}</div>
+  <div className="board-tools">
+   <label>Zoom mirato<select aria-label="Zoom mirato" value={zoomTarget} onChange={e=>{const target=e.target.value;setZoomTarget(target);if(target&&window.matchMedia("(max-width: 700px)").matches)setExpanded(true)}}>
+    <option value="">Intero bersaglio</option><option value="bull">Bull</option>
+    {NUMBERS.map(n=><optgroup key={n} label={'Settore '+n}><option value={'D:'+n}>Doppio {n}</option><option value={'T:'+n}>Triplo {n}</option></optgroup>)}
+   </select></label>
+   <button type="button" className="board-view-button replay-button" disabled={!replaySource?.darts.length&&!replay} onClick={startReplay}>{replay?'Ferma replay':'▶ Replay turno'}</button>
+  </div>
+  <label className="double-attempt-toggle">Doppio mirato · prossimo lancio
+   <select value={doubleAttempt} onChange={e=>onDoubleAttempt(e.target.value)} disabled={!!replay||won||turnBust||darts.length>=3}>
+    <option value="">Nessuno</option>{Array.from({length:20},(_,i)=><option key={i+1} value={String(i+1)}>D{i+1}</option>)}<option value="bull">Bull 50</option>
+   </select>
+  </label>
+  {expanded?<div className="expanded-board-actions"><button type="button" className="miss-btn" onClick={()=>onHit(missResult())} disabled={!!replay||won||turnBust||darts.length>=3}>FUORI · 0</button><button type="button" className="undo-btn" onClick={onUndo} disabled={!!replay||!darts.length||won}><Undo2 size={16}/> Annulla</button><button type="button" className="next-btn" onClick={onNext} disabled={!!replay||(darts.length<3&&!won&&!turnBust)}>{won?'Nuova partita':'Prossimo turno'} <ArrowRight size={16}/></button></div>:<div className="board-caption"><span>STEEL TIP</span><span>● DOPPIO &nbsp; ● TRIPLO &nbsp; ● BULL</span></div>}
  </section>;
 }
 function LiveScorebar({entries,turn,onBack}){
@@ -86,19 +115,19 @@ function MatchDetail({match,onBack,motion}){
  const hasLog=!!match.dartLog?.length;
  return <MenuSubpage title="RIEPILOGO MATCH" kicker="STATISTICHE PARTITA" motion={motion} onBack={onBack}><div className="match-detail-hero"><div><span>{match.teamMode?'SQUADRE · ':''}{match.mode} · DOPPIO OUT</span><strong>{match.winnerTeam||match.winner}</strong><small>VINCITORI · CHIUSURA {match.checkout}</small></div><time>{new Date(match.date).toLocaleString('it-IT',{dateStyle:'full',timeStyle:'short'})}</time></div><div className="setup-section-title match-detail-heading">CONFRONTO GIOCATORI <span>{match.players?.length||0}</span></div>{hasLog?<div className="match-player-stats">{details.map(stat=><article className="match-player-card" key={stat.player}><div className="match-player-title"><span className="player-initial">{stat.player.trim().charAt(0).toUpperCase()}</span><strong>{stat.player}</strong>{stat.team&&<span className="team-mini">{stat.team}</span>}{(match.winners?.includes(stat.player)||match.winner===stat.player)&&<span className="winner-tag">VINCITORE</span>}</div><div className="match-metrics"><div><b>{stat.points}</b><span>PUNTI</span></div><div><b>{stat.average}</b><span>MEDIA / 3</span></div><div><b>{stat.darts.length}</b><span>FRECCETTE</span></div><div><b>{stat.best||'—'}</b><span>BEST TURNO</span></div><div><b>{stat.hundreds}</b><span>100+</span></div><div><b>{stat.oneForties}</b><span>140+</span></div><div><b>{stat.oneEighties}</b><span>180</span></div><div><b>{stat.misses}</b><span>FUORI</span></div></div><div className="match-rounds"><span>TURNI</span>{stat.rounds.map((score,i)=><b className={score>=100?'round-highlight':''} key={i}>{score}</b>)}</div></article>)}</div>:<div className="legacy-match-note">Per questa partita è disponibile il riepilogo del risultato. Il dettaglio dei singoli lanci sarà salvato nelle prossime partite.</div>}</MenuSubpage>
 }function PlayerAdvancedStats({name,stats,history,onBack,onMatchClick,motion}){
- const games=history.filter(match=>match.players?.includes(name)),recent=[...games].slice(0,10),average=stats.darts?((stats.scored/stats.darts)*3).toFixed(1):'—',winRate=stats.games?`${Math.round(stats.wins/stats.games*100)}%`:'—';
- const rounds=[];for(const match of games){const log=(match.dartLog||[]).filter(d=>d.player===name);const grouped=new Map();for(const d of log){const key=d.round??'legacy';grouped.set(key,[...(grouped.get(key)||[]),d])}for(const [key,darts] of grouped){const busted=darts.some(d=>d.bust);rounds.push({match,key,score:busted?0:darts.reduce((sum,d)=>sum+d.score,0),darts:darts.length})}}
- const scores=rounds.map(r=>r.score),hundreds=scores.filter(s=>s>=100).length,oneForties=scores.filter(s=>s>=140).length,oneEighties=scores.filter(s=>s===180).length,bestLeg=games.filter(m=>m.winner===name&&m.results?.[name]?.darts).reduce((best,m)=>Math.min(best,m.results[name].darts),Infinity);
- const chronological=[...games].reverse();let streak=0,bestStreak=0;for(const g of chronological){if(g.winner===name){streak++;bestStreak=Math.max(bestStreak,streak)}else streak=0}
- const checkoutAttempts=games.flatMap(m=>m.dartLog||[]).filter(d=>d.player===name&&((d.remainingBefore>=2&&d.remainingBefore<=40)||d.remainingBefore===50)),checkoutHits=checkoutAttempts.filter(d=>(d.zone==='double'||d.zone==='bull')&&d.score===d.remainingBefore&&!d.bust).length,checkoutPct=checkoutAttempts.length?Math.round(checkoutHits/checkoutAttempts.length*100):null;
- const sectorCounts=Array(20).fill(0);for(const g of games)for(const d of g.dartLog||[])if(d.player===name&&Number.isInteger(d.number))sectorCounts[NUMBERS.indexOf(d.number)]++;const maxSector=Math.max(...sectorCounts,0),trend=[...games].slice(0,8).reverse().map(m=>{const turns=new Map();for(const d of m.dartLog||[])if(d.player===name)turns.set(d.round,[...(turns.get(d.round)||[]),d]);const darts=[...turns.values()].flat(),points=[...turns.values()].reduce((sum,group)=>sum+(group.some(d=>d.bust)?0:group.reduce((subtotal,d)=>subtotal+d.score,0)),0);return darts.length?Math.round(points/darts.length*3):0});
- const fmt=n=>Number.isFinite(n)?n:'—';
- return <MenuSubpage title={name.toUpperCase()} kicker="STATISTICHE AVANZATE" motion={motion} onBack={onBack}><div className="advanced-stats-grid"><article><span>PARTITE</span><b>{stats.games}</b></article><article><span>VITTORIE</span><b>{stats.wins}</b></article><article><span>PERCENTUALE VITTORIE</span><b>{winRate}</b></article><article><span>MEDIA / 3 FRECCETTE</span><b>{average}</b></article><article><span>FRECCETTE LANCIATE</span><b>{stats.darts}</b></article><article><span>PUNTI TOTALI</span><b>{stats.scored}</b></article><article><span>MIGLIOR CHECKOUT</span><b>{stats.bestCheckout||'—'}</b></article><article><span>LEG PIÙ VELOCE</span><b>{Number.isFinite(bestLeg)?`${bestLeg} DARDI`:'—'}</b></article></div>
- <div className="advanced-extra-grid"><section className="advanced-panel"><div className="setup-section-title">FORMA RECENTE <span>MEDIA / 3 DARDI</span></div>{trend.length?<div className="form-chart" role="img" aria-label="Grafico della media nelle ultime partite">{trend.map((v,i)=><div className="form-bar-wrap" key={i}><b>{v}</b><i style={{height:`${Math.max(7,Math.min(100,v/180*100))}%`}}/><small>{i+1}</small></div>)}</div>:<p className="history-empty">Servono partite con dati di lancio per mostrare l’andamento.</p>}</section>
- <section className="advanced-panel"><div className="setup-section-title">PUNTEGGI ALTI <span>PER TURNO</span></div><div className="milestone-grid"><div><b>{hundreds}</b><span>100+</span></div><div><b>{oneForties}</b><span>140+</span></div><div><b>{oneEighties}</b><span>180</span></div></div><div className="advanced-inline"><span>Miglior striscia di vittorie</span><b>{bestStreak}</b></div></section>
- <section className="advanced-panel"><div className="setup-section-title">PRECISIONE CHIUSURE <span>BERSAGLI DOPPIO</span></div><div className="checkout-accuracy"><b>{checkoutPct===null?'—':`${checkoutPct}%`}</b><span>{checkoutHits} centri su {checkoutAttempts.length} lanci da chiusura</span></div><small className="stats-footnote">Conta i lanci quando restano 2–40 o 50 punti. Le freccette fuori bersaglio vengono registrate come errori.</small></section>
- <section className="advanced-panel"><div className="setup-section-title">SETTORI PIÙ COLPITI <span>BERSAGLIO</span></div>{maxSector?<div className="sector-bars">{NUMBERS.map((n,i)=><div className="sector-row" key={n}><b>{n}</b><i><span style={{width:`${Math.max(3,sectorCounts[i]/maxSector*100)}%`}}/></i><small>{sectorCounts[i]}</small></div>)}</div>:<p className="history-empty">I settori appariranno qui dopo le prossime partite.</p>}</section></div>
- <section className="player-recent"><div className="setup-section-title">PARTITE RECENTI <span>{recent.length}</span></div>{recent.length?<div className="history-list">{recent.map(match=><MatchHistoryCard key={match.id} match={match} player={name} onClick={()=>onMatchClick(match)}/>)}</div>:<p className="history-empty">Le partite completate da {name} appariranno qui.</p>}</section></MenuSubpage>}
+ const games=history.filter(m=>m.players?.includes(name));
+ const rounds=games.flatMap(m=>getPlayerRoundScores(m.dartLog,name));
+ const bestLeg=games.filter(m=>(m.winners?.includes(name)||m.winner===name)&&m.results?.[name]?.darts).reduce((best,m)=>Math.min(best,m.results[name].darts),Infinity);
+ let streak=0,bestStreak=0;for(const m of [...games].reverse()){if(m.winners?.includes(name)||m.winner===name){streak++;bestStreak=Math.max(bestStreak,streak)}else streak=0}
+ const average=stats.darts?(stats.scored/stats.darts*3).toFixed(1):'—';
+ const metrics=[['PARTITE',stats.games],['VITTORIE',stats.wins],['PERCENTUALE VITTORIE',stats.games?Math.round(stats.wins/stats.games*100)+'%':'—'],['MEDIA / 3 FRECCETTE',average],['FRECCETTE LANCIATE',stats.darts],['PUNTI TOTALI',stats.scored],['MIGLIOR CHECKOUT',stats.bestCheckout||'—'],['LEG PIÙ VELOCE',Number.isFinite(bestLeg)?bestLeg+' DARDI':'—']];
+ return <MenuSubpage title={name.toUpperCase()} kicker="STATISTICHE AVANZATE" motion={motion} onBack={onBack}>
+ <div className="advanced-stats-grid">{metrics.map(([label,value])=><article key={label}><span>{label}</span><b>{value}</b></article>)}</div>
+ <PlayerInsights history={history} name={name}/>
+ <section className="advanced-panel insight-panel"><div className="setup-section-title">PUNTEGGI ALTI <span>PER TURNO</span></div><div className="milestone-grid">{[['100+',rounds.filter(s=>s>=100).length],['140+',rounds.filter(s=>s>=140).length],['180',rounds.filter(s=>s===180).length]].map(([label,value])=><div key={label}><b>{value}</b><span>{label}</span></div>)}</div><div className="advanced-inline"><span>Miglior striscia di vittorie</span><b>{bestStreak}</b></div></section>
+ <section className="player-recent"><div className="setup-section-title">PARTITE RECENTI <span>{Math.min(10,games.length)}</span></div>{games.length?<div className="history-list">{games.slice(0,10).map(match=><MatchHistoryCard key={match.id} match={match} player={name} onClick={()=>onMatchClick(match)}/>)}</div>:<p className="history-empty">Le partite completate da {name} appariranno qui.</p>}</section>
+ </MenuSubpage>;
+}
 function App(){
  const [screen,setScreen]=useState('home');
  const [players,setPlayers]=useState(readPlayers);
@@ -115,6 +144,8 @@ function App(){
  const roomRevision=useRef(0);
  const [selectedPlayers,setSelectedPlayers]=useState(()=>readPlayers());
  const [motion,setMotion]=useState(true);
+ const [audioSettings,setAudioSettings]=useState(readAudioSettings);
+ useEffect(()=>{try{localStorage.setItem('darts.audioSettings',JSON.stringify(audioSettings))}catch{}},[audioSettings]);
  const [matchMode,setMatchMode]=useState(301);
  const [teamMode,setTeamMode]=useState(false);
  const [matchTeams,setMatchTeams]=useState([]);
@@ -123,7 +154,9 @@ function App(){
  const [activeIndex,setActiveIndex]=useState(0);
  const [turn,setTurn]=useState(1);
  const [darts,setDarts]=useState([]);
+ const [lastTurn,setLastTurn]=useState(null);
  const [matchThrows,setMatchThrows]=useState([]);
+ const [doubleAttempt,setDoubleAttempt]=useState('');
  const [message,setMessage]=useState('Tocca il bersaglio per segnare il primo lancio.');
  const [won,setWon]=useState(false);
  const [showAbortConfirm,setShowAbortConfirm]=useState(false);
@@ -145,7 +178,7 @@ function App(){
 
  function beginSetup(){setSelectedPlayers([]);setScreen('setup')}
  function requestExitMatch(){if(won){setScreen('home');return}if(matchPlayers.length)setShowAbortConfirm(true);else setScreen('home')}
- function abortMatch(){setShowAbortConfirm(false);setDarts([]);setMatchThrows([]);setMatchPlayers([]);setMatchTeams([]);setTeamMode(false);setPlayerScores({});setActiveIndex(0);setTurn(1);setWon(false);setMessage('Tocca il bersaglio per segnare il primo lancio.');setScreen('home')}
+ function abortMatch(){setLastTurn(null);setShowAbortConfirm(false);setDarts([]);setMatchThrows([]);setMatchPlayers([]);setMatchTeams([]);setTeamMode(false);setPlayerScores({});setActiveIndex(0);setTurn(1);setWon(false);setMessage('Tocca il bersaglio per segnare il primo lancio.');setScreen('home')}
  function startMatch(mode,chosen,asTeams=false){
   const roster=chosen.length?chosen:[...players];
   if(!roster.length)return;
@@ -153,7 +186,7 @@ function App(){
   const teams=asTeams?[{name:'SQUADRA 1',players:[roster[0],roster[1]]},{name:'SQUADRA 2',players:[roster[2],roster[3]]}]:[];
   const turnOrder=asTeams?[roster[0],roster[2],roster[1],roster[3]]:roster;
   setTeamMode(asTeams);setMatchTeams(teams);setMatchMode(mode);setMatchPlayers(turnOrder);setPlayerScores(asTeams?{'team-0':mode,'team-1':mode}:Object.fromEntries(roster.map(player=>[player,mode])));
-  setActiveIndex(0);setTurn(1);setDarts([]);setMatchThrows([]);setWon(false);
+  setActiveIndex(0);setTurn(1);setDarts([]);setLastTurn(null);setMatchThrows([]);setWon(false);
   setMessage('Tocca il bersaglio per segnare il primo lancio.');setScreen('game');
  }
  function addPlayer(value){const name=value.trim();if(!name||players.some(player=>player.toLowerCase()===name.toLowerCase()))return false;const next=[...players,name];setPlayers(next);localStorage.setItem('darts.players',JSON.stringify(next));return true}
@@ -168,26 +201,38 @@ function App(){
  }
  const hit=useCallback(result=>{
   if(won||turnBust||darts.length>=3)return;
-  const remainingBefore=score-total,{validFinish,bust}=evaluateThrow(remainingBefore,result),dart={...result,id:createId(),bust},history=[...matchThrows,{...result,player:activePlayer,score:dart.score,round:turn,remainingBefore,bust}];
-  setDarts(current=>[...current,dart]);setMatchThrows(history);
+  if(result.zone==='miss'&&!result.point)result={...result,point:offBoardPoint(darts.length)};
+  const remainingBefore=score-total,{validFinish,bust}=evaluateThrow(remainingBefore,result),dart={...result,id:createId(),bust},history=[...matchThrows,{...result,player:activePlayer,score:dart.score,round:turn,remainingBefore,bust,doubleAttempt:!!doubleAttempt||validFinish,doubleTarget:doubleAttempt||(validFinish?(result.zone==='bull'?'bull':String(result.number)):null)}];
+  const is180=total+result.score===180&&!bust;
+  if(audioSettings.sound){if(validFinish)playCue('win');else if(is180)playCue('180');else if(result.zone==='bull')playCue('bull')}
+  if(audioSettings.voice)announceScore({score:result.score,remaining:remainingBefore-result.score,bust,win:validFinish,is180,player:activePlayer,style:audioSettings.style});
+  setDoubleAttempt('');setDarts(current=>[...current,dart]);setMatchThrows(history);
   setMessage(bust?'BUST · Il punteggio torna a inizio turno.':validFinish?'HAI VINTO!':dart.label+' · '+dart.score+' punti');
   if(validFinish){setWon(true);finishMatch(activePlayer,remainingBefore,history,teamMode?(matchTeams[activeTeamIndex]?.players||[activePlayer]):[activePlayer])}
- },[won,turnBust,darts.length,score,total,matchThrows,activePlayer,matchPlayers,teamMode,matchTeams,activeTeamIndex]);
- function undo(){if(darts.length&&!won){setDarts(current=>current.slice(0,-1));setMatchThrows(current=>current.slice(0,-1));setMessage('Lancio annullato. Tocca il bersaglio.')}}
- function nextTurn(){if(darts.length<3&&!won&&!turnBust)return;if(won){beginSetup();return}const result=turnBust?score:score-total,scoreKey=teamMode?`team-${activeTeamIndex}`:activePlayer;setPlayerScores(current=>({...current,[scoreKey]:result<0||result===1?score:result}));setDarts([]);const nextIndex=(activeIndex+1)%matchPlayers.length;setActiveIndex(nextIndex);if(nextIndex===0)setTurn(current=>current+1);setMessage('Tocca il bersaglio per il prossimo lancio.')}
+ },[won,turnBust,darts.length,score,total,matchThrows,activePlayer,matchPlayers,teamMode,matchTeams,activeTeamIndex,doubleAttempt,audioSettings]);
+ function undo(){if(darts.length&&!won){setDoubleAttempt('');setDarts(current=>current.slice(0,-1));setMatchThrows(current=>current.slice(0,-1));setMessage('Lancio annullato. Tocca il bersaglio.')}}
+ function nextTurn(){if(darts.length<3&&!won&&!turnBust)return;setLastTurn({darts:[...darts],player:activePlayer,turn});setDoubleAttempt('');if(won){beginSetup();return}const result=turnBust?score:score-total,scoreKey=teamMode?`team-${activeTeamIndex}`:activePlayer;setPlayerScores(current=>({...current,[scoreKey]:result<0||result===1?score:result}));setDarts([]);const nextIndex=(activeIndex+1)%matchPlayers.length;setActiveIndex(nextIndex);if(nextIndex===0)setTurn(current=>current+1);setMessage('Tocca il bersaglio per il prossimo lancio.')}
  function togglePlayer(name,limit=Infinity){setSelectedPlayers(current=>current.includes(name)?current.length>1?current.filter(player=>player!==name):current:current.length<limit?[...current,name]:current)}
  if(screen==='home')return <HomeScreen motion={motion} roomLoading={roomLoading} roomError={roomError} onRetry={autoJoinSharedRoom} onStart={beginSetup} onStats={()=>setScreen('stats')} onSettings={()=>setScreen('settings')}/>;
  if(screen==='setup')return <SetupScreen players={players} selectedPlayers={selectedPlayers} onToggle={togglePlayer} onStart={startMatch} onBack={()=>setScreen('home')} motion={motion}/>;
  if(screen==='stats'){
   const names=[...new Set([...players,...Object.keys(playerStats)])];
-  return <MenuSubpage title="STATISTICHE" kicker="GIOCATORI E STORICO" motion={motion} onBack={()=>setScreen('home')}><div className="stats-player-list">{names.length?names.map(name=><PlayerStatCard key={name} name={name} stats={playerStats[name]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} onClick={()=>{setSelectedPlayer(name);setScreen('playerStats')}}/>):<p className="empty-players">Aggiungi giocatori in Impostazioni per iniziare.</p>}</div><section className="history-section"><div className="setup-section-title">STORICO PARTITE <span>{matchHistory.length} REGISTRATE</span></div>{matchHistory.length?<div className="history-list">{matchHistory.map(match=><MatchHistoryCard key={match.id} match={match} onClick={()=>{setSelectedMatch(match);setMatchDetailReturn('stats');setScreen('matchDetail')}}/>)}</div>:<p className="history-empty">Le partite completate appariranno qui.</p>}</section></MenuSubpage>
+  return <MenuSubpage title="STATISTICHE" kicker="GIOCATORI E STORICO" motion={motion} onBack={()=>setScreen('home')}><PlayerComparison history={matchHistory} names={names}/><div className="stats-player-list">{names.length?names.map(name=><PlayerStatCard key={name} name={name} stats={playerStats[name]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} onClick={()=>{setSelectedPlayer(name);setScreen('playerStats')}}/>):<p className="empty-players">Aggiungi giocatori in Impostazioni per iniziare.</p>}</div><section className="history-section"><div className="setup-section-title">STORICO PARTITE <span>{matchHistory.length} REGISTRATE</span></div>{matchHistory.length?<div className="history-list">{matchHistory.map(match=><MatchHistoryCard key={match.id} match={match} onClick={()=>{setSelectedMatch(match);setMatchDetailReturn('stats');setScreen('matchDetail')}}/>)}</div>:<p className="history-empty">Le partite completate appariranno qui.</p>}</section></MenuSubpage>
  }
  if(screen==='playerStats')return <PlayerAdvancedStats name={selectedPlayer} stats={playerStats[selectedPlayer]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} history={matchHistory} onBack={()=>setScreen('stats')} onMatchClick={match=>{setSelectedMatch(match);setMatchDetailReturn('playerStats');setScreen('matchDetail')}} motion={motion}/>;
  if(screen==='matchDetail'&&selectedMatch)return <MatchDetail match={selectedMatch} onBack={()=>setScreen(matchDetailReturn)} motion={motion}/>;
- if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker="GIOCATORI E PREFERENZE" motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer}/>{roomError&&<p className="settings-save-error" role="alert">{roomError}</p>}<div className="settings-list settings-preferences"><button className="setting-row" onClick={()=>setMotion(value=>!value)}><span><b>Animazione dello sfondo</b><small>Movimento ambientale della home</small></span><span className={'switch '+(motion?'switch-on':'')}><i/></span></button></div></MenuSubpage>;
+ if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker="GIOCATORI E PREFERENZE" motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer}/>{roomError&&<p className="settings-save-error" role="alert">{roomError}</p>}<div className="settings-list settings-preferences">
+ <button className="setting-row" role="switch" aria-checked={audioSettings.sound} onClick={()=>setAudioSettings(s=>({...s,sound:!s.sound}))}><span><b>Effetti sonori</b><small>Bullseye, 180 e vittoria</small></span><span className={'switch '+(audioSettings.sound?'switch-on':'')}><i/></span></button>
+ <button className="setting-row" role="switch" aria-checked={audioSettings.voice} onClick={()=>setAudioSettings(s=>({...s,voice:!s.voice}))}><span><b>Annunciatore vocale</b><small>Legge punti e punteggio rimanente in italiano</small></span><span className={'switch '+(audioSettings.voice?'switch-on':'')}><i/></span></button>
+ <label className="voice-style-select">Stile della voce
+  <select value={audioSettings.style} onChange={e=>setAudioSettings(s=>({...s,style:e.target.value}))}>
+   <option value="arena">Arena · inglese sintetico</option><option value="it">Italiano sintetico</option>
+  </select>
+ </label>
+ <button className="setting-row" onClick={()=>setMotion(value=>!value)}><span><b>Animazione dello sfondo</b><small>Movimento ambientale della home</small></span><span className={'switch '+(motion?'switch-on':'')}><i/></span></button></div></MenuSubpage>;
  const liveScore=turnBust?score:Math.max(0,score-total);
  const liveEntries=teamMode?matchTeams.map((team,index)=>({id:`team-${index}`,name:team.name,active:index===activeTeamIndex,score:index===activeTeamIndex?liveScore:(playerScores[`team-${index}`]??matchMode)})):matchPlayers.map((player,index)=>({id:player,name:player,active:index===activeIndex,score:index===activeIndex?liveScore:(playerScores[player]??matchMode)}));
- return <main className="app game-page">{roomError&&<div className="game-sync-error" role="alert">{roomError}</div>}{showAbortConfirm&&<AbortMatchDialog onCancel={()=>setShowAbortConfirm(false)} onConfirm={abortMatch}/>}<LiveScorebar entries={liveEntries} turn={turn} onBack={requestExitMatch}/><section className="intro"><div><div className="eyebrow"><Crosshair size={13}/> &nbsp; SEGNA IL TUO LANCIO</div><h1>La tua partita<span>.</span></h1><p>Tocca il bersaglio per posizionare ogni freccetta.</p></div><div className="match-no">{teamMode?"SQUADRE 2 VS 2 · ":""}{matchMode} <b>·</b> TURNO {turn}</div></section><div className="main-grid"><BoardPanel darts={darts} onHit={hit} activePlayer={activePlayer} liveScore={liveScore} turn={turn} won={won} turnBust={turnBust} onUndo={undo} onNext={nextTurn}/><section className="score-panel"><div className="player-row"><div className="avatar">{activePlayer.trim().charAt(0).toUpperCase()}</div><div className="player-info"><b>{activePlayer}</b><small>{teamMode?`${activeTeam?.name} · GIOCATORE ${activeTeam?.players.indexOf(activePlayer)+1} · ${matchMode} DOPPIO OUT`:matchPlayers.length>1?`${activeIndex+1} / ${matchPlayers.length} · ${matchMode} DOPPIO OUT`:`${matchMode} · DOPPIO OUT`}</small></div><span className="turn-pill">TURNO {turn}</span></div><div className="score-block"><div className="score-label">{teamMode?`${activeTeam?.name} · PUNTI RIMANENTI`:"PUNTI RIMANENTI"}</div><div className="score-number">{turnBust?score:Math.max(0,score-total)}</div><div className={'score-message '+(won?'success':'')}>{won?<Sparkles size={13}/>:null}{message}</div></div><CheckoutSuggestions remaining={score-total} dartsLeft={3-darts.length}/><div className="divider"/><div className="throws-header"><span>FRECCETTE <b>{darts.length} / 3</b></span><span>QUESTO TURNO</span></div><div className="throws-grid">{[0,1,2].map(i=>{const dart=darts[i];return <div className={'throw-card '+(dart?'throw-filled':'')} key={i}><span className="throw-index">0{i+1}</span>{dart?<><strong>{dart.score}</strong><small>{dart.label.startsWith('TRIPLO')?'TRIPLO':dart.label.startsWith('DOPPIO')?'DOPPIO':dart.label}</small></>:<span className="throw-empty">—</span>}</div>})}</div><div className="turn-total"><span>Totale turno</span><strong>{total}<small> / 180</small></strong></div><button type="button" className="miss-btn" onClick={()=>hit(missResult())} disabled={won||turnBust||darts.length>=3}>FUORI BERSAGLIO · 0</button><div className="actions"><button className="undo-btn" onClick={undo} disabled={!darts.length||won}><Undo2 size={16}/> Annulla</button><button className="next-btn" onClick={nextTurn} disabled={darts.length<3&&!won&&!turnBust}>{won?'Nuova partita':<>Prossimo turno <span>→</span></>}</button></div><div className="rule-note">{matchMode} PUNTI <i/> SINGOLO IN <i/> DOPPIO OUT</div></section></div></main>
+ return <main className="app game-page">{roomError&&<div className="game-sync-error" role="alert">{roomError}</div>}{showAbortConfirm&&<AbortMatchDialog onCancel={()=>setShowAbortConfirm(false)} onConfirm={abortMatch}/>}<LiveScorebar entries={liveEntries} turn={turn} onBack={requestExitMatch}/><section className="intro"><div><div className="eyebrow"><Crosshair size={13}/> &nbsp; SEGNA IL TUO LANCIO</div><h1>La tua partita<span>.</span></h1><p>Tocca il bersaglio per posizionare ogni freccetta.</p></div><div className="match-no">{teamMode?"SQUADRE 2 VS 2 · ":""}{matchMode} <b>·</b> TURNO {turn}</div></section><div className="main-grid"><BoardPanel lastTurn={lastTurn} doubleAttempt={doubleAttempt} onDoubleAttempt={setDoubleAttempt} darts={darts} onHit={hit} activePlayer={activePlayer} liveScore={liveScore} turn={turn} won={won} turnBust={turnBust} onUndo={undo} onNext={nextTurn}/><section className="score-panel"><div className="player-row"><div className="avatar">{activePlayer.trim().charAt(0).toUpperCase()}</div><div className="player-info"><b>{activePlayer}</b><small>{teamMode?`${activeTeam?.name} · GIOCATORE ${activeTeam?.players.indexOf(activePlayer)+1} · ${matchMode} DOPPIO OUT`:matchPlayers.length>1?`${activeIndex+1} / ${matchPlayers.length} · ${matchMode} DOPPIO OUT`:`${matchMode} · DOPPIO OUT`}</small></div><span className="turn-pill">TURNO {turn}</span></div><div className="score-block"><div className="score-label">{teamMode?`${activeTeam?.name} · PUNTI RIMANENTI`:"PUNTI RIMANENTI"}</div><div className="score-number">{turnBust?score:Math.max(0,score-total)}</div><div className={'score-message '+(won?'success':'')}>{won?<Sparkles size={13}/>:null}{message}</div></div><CheckoutSuggestions remaining={score-total} dartsLeft={3-darts.length}/><div className="divider"/><div className="throws-header"><span>FRECCETTE <b>{darts.length} / 3</b></span><span>QUESTO TURNO</span></div><div className="throws-grid">{[0,1,2].map(i=>{const dart=darts[i];return <div className={'throw-card '+(dart?'throw-filled':'')} key={i}><span className="throw-index">0{i+1}</span>{dart?<><strong>{dart.score}</strong><small>{dart.label.startsWith('TRIPLO')?'TRIPLO':dart.label.startsWith('DOPPIO')?'DOPPIO':dart.label}</small></>:<span className="throw-empty">—</span>}</div>})}</div><div className="turn-total"><span>Totale turno</span><strong>{total}<small> / 180</small></strong></div><button type="button" className="miss-btn" onClick={()=>hit(missResult())} disabled={won||turnBust||darts.length>=3}>FUORI BERSAGLIO · 0</button><div className="actions"><button className="undo-btn" onClick={undo} disabled={!darts.length||won}><Undo2 size={16}/> Annulla</button><button className="next-btn" onClick={nextTurn} disabled={darts.length<3&&!won&&!turnBust}>{won?'Nuova partita':<>Prossimo turno <span>→</span></>}</button></div><div className="rule-note">{matchMode} PUNTI <i/> SINGOLO IN <i/> DOPPIO OUT</div></section></div></main>
 }createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 
 

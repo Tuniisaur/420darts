@@ -305,3 +305,48 @@ button.setting-row { cursor: pointer; }
  .board-panel:not(.board-expanded){min-height:0}
  .board-panel:not(.board-expanded) .canvas-wrap{height:min(68vh,680px);height:min(68dvh,680px);max-height:none}
 }
+
+/* Player statistics and comparison charts */
+.insights-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.insight-panel{min-width:0}
+.heat-board{display:block;width:min(100%,360px);height:auto;margin:12px auto}
+.heat-legend{display:flex;align-items:center;gap:8px;color:#aab1a3;font-size:11px}
+.heat-legend i{flex:1;height:8px;border-radius:8px;background:linear-gradient(90deg,#30382c,#a4e235,#f4c334,#f04e32)}
+.insight-number{font-size:clamp(36px,6vw,58px);font-weight:700;letter-spacing:-2px;color:#d4fc78;font-variant-numeric:tabular-nums;margin-top:12px}
+.insight-panel p{font-size:13px;color:#c2c8bc}
+.stats-footnote{display:block;color:#a0a899;font-size:11px;line-height:1.55;margin-top:8px}
+.form-line{display:block;width:100%;height:auto;margin:14px 0 0;overflow:visible}
+.comparison-panel{margin-bottom:18px}
+.comparison-selects{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.comparison-selects label,.double-attempt-toggle{display:flex;flex-direction:column;gap:5px;color:#b5bcaf;font-size:12px}
+.comparison-selects select,.double-attempt-toggle select{min-width:0;min-height:40px;padding:7px 10px;border:1px solid #49513f;border-radius:7px;background:#1a2018;color:#edf1e8;font:inherit;color-scheme:dark}
+.comparison-legend{display:flex;gap:18px;color:#d4fc78;font-size:12px;margin:10px 0}
+.comparison-legend span:before{content:'';display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:50%;background:#d4fc78}
+.comparison-legend span+span{color:#90c9ff}.comparison-legend span+span:before{background:#90c9ff}
+.comparison-metric{margin:12px 0;color:#dce1d5;font-size:12px}
+.comparison-bars{display:grid;gap:4px;margin-top:5px}
+.comparison-bars>div{display:flex;align-items:center;gap:8px}
+.comparison-bars i{height:9px;flex:1;background:#30362d;border-radius:6px;overflow:hidden}
+.comparison-bars i span{display:block;height:100%;background:#d4fc78;border-radius:6px}
+.comparison-bars>div+div i span{background:#90c9ff}
+.comparison-bars small{width:42px;text-align:right;font-variant-numeric:tabular-nums}
+.double-attempt-toggle{flex-direction:row;align-items:center;justify-content:space-between;margin:9px 0;gap:8px}
+.double-attempt-toggle select{min-height:36px;font-size:12px}
+.board-expanded .double-attempt-toggle{flex:none;align-self:center;width:min(560px,100%);margin:2px auto}
+@media(max-width:700px){.insights-grid{grid-template-columns:1fr}.comparison-selects select{width:100%}}
+
+.board-tools{display:flex;align-items:end;justify-content:space-between;gap:8px;margin:8px 0}
+.board-tools label{display:flex;align-items:center;gap:8px;color:#b5bcaf;font-size:12px}
+.board-tools select{min-width:0;max-width:170px;min-height:36px;padding:6px 9px;border:1px solid #49513f;border-radius:7px;background:#1a2018;color:#edf1e8;font:inherit;color-scheme:dark}
+.replay-button:disabled{opacity:.42;cursor:default}
+.replay-indicator{color:#d4fc78;border-color:#53633c;font-weight:600}
+.board-expanded .board-tools{flex:none;align-self:center;width:min(560px,100%);margin:3px auto}
+.board-expanded .replay-indicator{display:flex;bottom:5px}
+@media(max-width:420px){.board-tools label{gap:4px;flex-direction:column;align-items:flex-start}.board-tools select{max-width:145px}.board-view-button{padding-inline:9px}}
+@media(max-height:500px) and (orientation:landscape){.board-expanded .board-tools,.board-expanded .double-attempt-toggle{margin:0 auto}.board-expanded .panel-top{min-height:34px}.board-expanded .expanded-board-actions button{min-height:36px}}
+
+.voice-style-select{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;color:#c5cbbf;font-size:13px}
+.voice-style-select select{max-width:65%;min-height:40px;padding:6px 9px;border:1px solid #49513f;border-radius:7px;background:#1a2018;color:#edf1e8;font:inherit;color-scheme:dark}
+
+.board-panel.board-expanded{background:radial-gradient(ellipse at center,#353c32,#171c17 78%)}
+.board-panel:not(.board-expanded) .canvas-wrap{background:radial-gradient(ellipse at center,#282f26,transparent 72%)}

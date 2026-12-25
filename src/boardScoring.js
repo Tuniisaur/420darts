@@ -4,6 +4,12 @@ export function missResult() {
   return { score: 0, label: 'FUORI BERSAGLIO', zone: 'miss', number: null, point: null };
 }
 
+// Used only when a zero is entered with the button and no location is known.
+export function offBoardPoint(index = 0) {
+  const angle = [Math.PI * 1.18, Math.PI * .82, 0][index % 3];
+  return {x:Math.sin(angle)*.79,y:Math.cos(angle)*.79,z:.012};
+}
+
 export function evaluateThrow(remaining, result) {
   const nextScore = remaining - result.score;
   const validFinish = nextScore === 0 && (result.zone === 'double' || result.zone === 'bull');
@@ -14,7 +20,7 @@ export function evaluateThrow(remaining, result) {
 // Radii measured on the 1400px board image, expressed in texture pixels.
 export function scoreBoardPoint(x, y, z = 0.012) {
   const radius = Math.hypot(x, y) / 0.708 * 700;
-  if (radius > 505) return missResult();
+  if (radius > 505) return {...missResult(), point:{x,y,z}};
   const angle = ((Math.atan2(x, y) + Math.PI / 20) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
   const number = NUMBERS[Math.floor(angle / (Math.PI * 2 / 20))];
   const point = { x, y, z };

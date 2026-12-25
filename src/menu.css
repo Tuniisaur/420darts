@@ -358,3 +358,9 @@ button.setting-row { cursor: pointer; }
 .settings-reset p{font-size:13px;line-height:1.55;color:#c3b9b2}
 .settings-reset button{min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer;font-weight:600}
 .abort-dialog-actions button:disabled{opacity:.5;cursor:default}
+
+.caller-import{padding:14px 12px;border-top:1px solid #343a31;color:#c5cbbf}
+.caller-import p,.caller-import small{font-size:12px;line-height:1.5}
+.caller-file-label{position:relative;cursor:pointer;width:max-content}
+.caller-file-label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.caller-remove{min-height:36px;border-radius:7px;padding:6px 10px;cursor:pointer}

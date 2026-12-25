@@ -12,6 +12,7 @@
     "@react-three/fiber": "latest",
     "@supabase/supabase-js": "^2.120.1",
     "@vitejs/plugin-react": "latest",
+    "fflate": "^0.8.4",
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",

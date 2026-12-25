@@ -1,4 +1,5 @@
 import pack from './audioPack.json';
+import { callerSound, callerPreview } from './dartsCaller.js';
 
 const clips=new Map();
 let voiceClip,holding=false,pending=[],retry=[],voiceRetry=null;
@@ -71,9 +72,11 @@ function playVoice(path,fallback,allowRetry=true){
   });
  }catch{fallback?.();return Promise.resolve(false)}
 }
-export function announceScore({score,bust,win,is180,style}){
+export function announceScore({score,bust,win,is180,style,zone,number,bySector}){
  dispatch(()=>{
-  const arena=style==='arena',language=arena?'en':'it',event=win?'win':bust?'bust':is180?'180':null;
+  const caller=style==='caller'?callerSound({score,bust,win,is180,zone,number},bySector):null;
+  if(caller){playVoice(caller,null);return}
+  const arena=style==='arena'||style==='caller',language=arena?'en':'it',event=win?'win':bust?'bust':is180?'180':null;
   const custom=event?pack.voiceEvents?.[event]:pack.scores?.[score];
   const key=event||(Number.isInteger(score)&&score>=0&&score<=60?String(score):null);
   const text=arena?(win?'Game shot!':bust?'No score!':is180?'One hundred and eighty!':score+' points.'):
@@ -82,14 +85,20 @@ export function announceScore({score,bust,win,is180,style}){
   if(path)playVoice(path,()=>speakFallback(text,arena));else speakFallback(text,arena);
  });
 }
+export function announceCallerTurn(score){
+ const clip=callerSound({score},false);
+ if(clip)dispatch(()=>playVoice(clip,null));
+}
 export async function testSound(){
  try{await playFile('/audio/bull.wav');return true}catch{return false}
 }
 export async function testVoice(style){
- const arena=style==='arena';
+ const caller=style==='caller'?callerPreview():null;
+ if(caller)return playVoice(caller,null,false);
+ const arena=style==='arena'||style==='caller';
  return playVoice('/audio/voice/'+(arena?'en':'it')+'/180.wav',null,false);
 }
 export function readAudioSettings(){
- try{const s=JSON.parse(localStorage.getItem('darts.audioSettings')||'{}');return {sound:s.sound!==false,voice:s.voice===true,style:s.style==='arena'?'arena':'it'}}
- catch{return {sound:true,voice:false,style:'it'}}
+ try{const s=JSON.parse(localStorage.getItem('darts.audioSettings')||'{}');return {sound:s.sound!==false,voice:s.voice===true,style:s.style==='caller'?'caller':s.style==='arena'?'arena':'it',bySector:s.bySector===true,turnTotal:s.turnTotal!==false}}
+ catch{return {sound:true,voice:false,style:'it',bySector:false,turnTotal:true}}
 }

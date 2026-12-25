@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { ArrowLeft, ArrowRight, BarChart3, Crosshair, Maximize2, Minimize2, Play, RotateCcw, Settings, Sparkles, Undo2 } from 'lucide-react';
 import { supabase } from './supabase.js';
 import { NUMBERS, missResult, evaluateThrow, offBoardPoint } from './boardScoring.js';
-import { playCue, announceScore, readAudioSettings, installAudioGestures, testSound, testVoice } from './matchExperience.js';
+import { loadCallerPack, importCallerPack, removeCallerPack } from './dartsCaller.js';
+import { playCue, announceScore, announceCallerTurn, readAudioSettings, installAudioGestures, testSound, testVoice } from './matchExperience.js';
 import './style.css';
 import './menu.css';
 import { PlayerInsights, PlayerComparison } from './StatsInsights.jsx';
@@ -141,6 +142,21 @@ function App(){
  const [motion,setMotion]=useState(true);
  const [audioSettings,setAudioSettings]=useState(readAudioSettings);
  const [audioStatus,setAudioStatus]=useState('');
+ const [callerInfo,setCallerInfo]=useState(null),[callerBusy,setCallerBusy]=useState(false);
+ useEffect(()=>{let mounted=true;loadCallerPack().then(info=>{if(mounted)setCallerInfo(info)}).catch(()=>{});return()=>{mounted=false}},[]);
+ async function importCallerFiles(files){
+  if(!files?.length)return;
+  setCallerBusy(true);setAudioStatus('Importazione in corso…');
+  try{const info=await importCallerPack(files);setCallerInfo(info);setAudioSettings(s=>({...s,style:'caller',voice:true}));setAudioStatus('Pacchetto importato. Premi Prova voce.')}
+  catch(error){setAudioStatus(error.message||'Importazione non riuscita.')}
+  finally{setCallerBusy(false)}
+ }
+ async function deleteCallerPack(){
+  setCallerBusy(true);
+  try{await removeCallerPack();setCallerInfo(null);setAudioSettings(s=>({...s,style:'it',bySector:false}));setAudioStatus('Pacchetto rimosso da questo dispositivo.')}
+  catch{setAudioStatus('Rimozione non riuscita.')}
+  finally{setCallerBusy(false)}
+ }
  useEffect(()=>installAudioGestures(),[]);
  useEffect(()=>{try{localStorage.setItem('darts.audioSettings',JSON.stringify(audioSettings))}catch{}},[audioSettings]);
  const [matchMode,setMatchMode]=useState(301);
@@ -223,13 +239,13 @@ function App(){
   const remainingBefore=score-total,{validFinish,bust}=evaluateThrow(remainingBefore,result),dart={...result,id:createId(),bust},history=[...matchThrows,{...result,player:activePlayer,score:dart.score,round:turn,remainingBefore,bust}];
   const is180=total+result.score===180&&!bust;
   if(audioSettings.sound){if(validFinish)playCue('win');else if(is180)playCue('180');else if(result.zone==='bull')playCue('bull');else playCue(result.zone==='miss'?'miss':'hit')}
-  if(audioSettings.voice)announceScore({score:result.score,remaining:remainingBefore-result.score,bust,win:validFinish,is180,player:activePlayer,style:audioSettings.style});
+  if(audioSettings.voice)announceScore({score:result.score,bust,win:validFinish,is180,zone:result.zone,number:result.number,style:audioSettings.style,bySector:audioSettings.bySector});
   setDarts(current=>[...current,dart]);setMatchThrows(history);
   setMessage(bust?'BUST · Il punteggio torna a inizio turno.':validFinish?'HAI VINTO!':dart.label+' · '+dart.score+' punti');
   if(validFinish){setWon(true);finishMatch(activePlayer,remainingBefore,history,teamMode?(matchTeams[activeTeamIndex]?.players||[activePlayer]):[activePlayer])}
  },[won,turnBust,darts.length,score,total,matchThrows,activePlayer,matchPlayers,teamMode,matchTeams,activeTeamIndex,audioSettings]);
  function undo(){if(darts.length&&!won){setDarts(current=>current.slice(0,-1));setMatchThrows(current=>current.slice(0,-1));setMessage('Lancio annullato. Tocca il bersaglio.')}}
- function nextTurn(){if(darts.length<3&&!won&&!turnBust)return;setLastTurn({darts:[...darts],player:activePlayer,turn});if(won){beginSetup();return}const result=turnBust?score:score-total,scoreKey=teamMode?`team-${activeTeamIndex}`:activePlayer;setPlayerScores(current=>({...current,[scoreKey]:result<0||result===1?score:result}));setDarts([]);const nextIndex=(activeIndex+1)%matchPlayers.length;setActiveIndex(nextIndex);if(nextIndex===0)setTurn(current=>current+1);setMessage('Tocca il bersaglio per il prossimo lancio.')}
+ function nextTurn(){if(darts.length<3&&!won&&!turnBust)return;setLastTurn({darts:[...darts],player:activePlayer,turn});if(audioSettings.voice&&audioSettings.style==='caller'&&audioSettings.turnTotal!==false&&!turnBust&&!won)announceCallerTurn(total);if(won){beginSetup();return}const result=turnBust?score:score-total,scoreKey=teamMode?`team-${activeTeamIndex}`:activePlayer;setPlayerScores(current=>({...current,[scoreKey]:result<0||result===1?score:result}));setDarts([]);const nextIndex=(activeIndex+1)%matchPlayers.length;setActiveIndex(nextIndex);if(nextIndex===0)setTurn(current=>current+1);setMessage('Tocca il bersaglio per il prossimo lancio.')}
  function togglePlayer(name,limit=Infinity){setSelectedPlayers(current=>current.includes(name)?current.length>1?current.filter(player=>player!==name):current:current.length<limit?[...current,name]:current)}
  if(screen==='home')return <HomeScreen motion={motion} roomLoading={roomLoading} roomError={roomError} onRetry={autoJoinSharedRoom} onStart={beginSetup} onStats={()=>setScreen('stats')} onSettings={()=>setScreen('settings')}/>;
  if(screen==='setup')return <SetupScreen players={players} selectedPlayers={selectedPlayers} onToggle={togglePlayer} onStart={startMatch} onBack={()=>setScreen('home')} motion={motion}/>;
@@ -256,9 +272,21 @@ function App(){
   <button type="button" className="board-view-button" onClick={()=>{setAudioStatus('Prova voce in corso…');testVoice(audioSettings.style).then(ok=>setAudioStatus(ok?'Clip vocale riprodotta.':'Riproduzione vocale bloccata. Controlla volume e permessi audio.'))}}>Prova voce</button>
   <span role="status">{audioStatus}</span>
  </div>
+ <section className="caller-import">
+  <div className="setup-section-title">DARTS CALLER</div>
+  <p>Importa un pacchetto ZIP o file MP3/WAV con nomi Darts Caller. Il pacchetto rimane su questo dispositivo.</p>
+  <label className="board-view-button caller-file-label">Importa pacchetto
+   <input type="file" accept=".zip,.mp3,.wav,audio/mpeg,audio/wav" multiple disabled={callerBusy} onChange={e=>{importCallerFiles(e.target.files);e.target.value=''}}/>
+  </label>
+  {callerInfo&&<><p>{callerInfo.name} · {callerInfo.count} clip</p>
+   <button type="button" className="undo-btn caller-remove" disabled={callerBusy} onClick={deleteCallerPack}>Rimuovi pacchetto</button></>}
+  {audioSettings.style==='caller'&&<button className="setting-row" role="switch" aria-checked={!!audioSettings.bySector} onClick={()=>setAudioSettings(s=>({...s,bySector:!s.bySector}))}><span><b>Annuncia il settore</b><small>Ad esempio “Treble 20” invece di “60”</small></span><span className={'switch '+(audioSettings.bySector?'switch-on':'')}><i/></span></button>}
+  {audioSettings.style==='caller'&&<button className="setting-row" role="switch" aria-checked={audioSettings.turnTotal!==false} onClick={()=>setAudioSettings(s=>({...s,turnTotal:s.turnTotal===false}))}><span><b>Annuncia il totale del turno</b><small>Riproduce il punteggio totale quando passi al turno successivo</small></span><span className={'switch '+(audioSettings.turnTotal!==false?'switch-on':'')}><i/></span></button>}
+  <small>Importa audio che hai diritto di utilizzare.</small>
+ </section>
  <label className="voice-style-select">Stile della voce
   <select value={audioSettings.style} onChange={e=>setAudioSettings(s=>({...s,style:e.target.value}))}>
-   <option value="it">Italiano sintetico</option><option value="arena">Arena · inglese sintetico</option>
+   <option value="it">Italiano sintetico</option><option value="arena">Arena · inglese sintetico</option>{callerInfo&&<option value="caller">Darts Caller · {callerInfo.name}</option>}
   </select>
  </label>
  <button className="setting-row" onClick={()=>setMotion(value=>!value)}><span><b>Animazione dello sfondo</b><small>Movimento ambientale della home</small></span><span className={'switch '+(motion?'switch-on':'')}><i/></span></button></div></MenuSubpage>;

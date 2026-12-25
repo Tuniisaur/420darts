@@ -153,7 +153,7 @@ function App(){
  }
  async function deleteCallerPack(){
   setCallerBusy(true);
-  try{await removeCallerPack();setCallerInfo(null);setAudioSettings(s=>({...s,style:'it',bySector:false}));setAudioStatus('Pacchetto rimosso da questo dispositivo.')}
+  try{const info=await removeCallerPack();setCallerInfo(info);setAudioSettings(s=>({...s,style:'caller',bySector:false}));setAudioStatus('Voce Arthur ripristinata.')}
   catch{setAudioStatus('Rimozione non riuscita.')}
   finally{setCallerBusy(false)}
  }
@@ -274,12 +274,12 @@ function App(){
  </div>
  <section className="caller-import">
   <div className="setup-section-title">DARTS CALLER</div>
-  <p>Importa un pacchetto ZIP o file MP3/WAV con nomi Darts Caller. Il pacchetto rimane su questo dispositivo.</p>
-  <label className="board-view-button caller-file-label">Importa pacchetto
+  <p>Arthur è incluso nell’app come voce predefinita. Puoi scegliere un altro pacchetto per questo dispositivo.</p>
+  <label className="board-view-button caller-file-label">Importa un’altra voce
    <input type="file" accept=".zip,.mp3,.wav,audio/mpeg,audio/wav" multiple disabled={callerBusy} onChange={e=>{importCallerFiles(e.target.files);e.target.value=''}}/>
   </label>
   {callerInfo&&<><p>{callerInfo.name} · {callerInfo.count} clip</p>
-   <button type="button" className="undo-btn caller-remove" disabled={callerBusy} onClick={deleteCallerPack}>Rimuovi pacchetto</button></>}
+   {!callerInfo.builtin&&<button type="button" className="undo-btn caller-remove" disabled={callerBusy} onClick={deleteCallerPack}>Ripristina Arthur</button>}</>}
   {audioSettings.style==='caller'&&<button className="setting-row" role="switch" aria-checked={!!audioSettings.bySector} onClick={()=>setAudioSettings(s=>({...s,bySector:!s.bySector}))}><span><b>Annuncia il settore</b><small>Ad esempio “Treble 20” invece di “60”</small></span><span className={'switch '+(audioSettings.bySector?'switch-on':'')}><i/></span></button>}
   {audioSettings.style==='caller'&&<button className="setting-row" role="switch" aria-checked={audioSettings.turnTotal!==false} onClick={()=>setAudioSettings(s=>({...s,turnTotal:s.turnTotal===false}))}><span><b>Annuncia il totale del turno</b><small>Riproduce il punteggio totale quando passi al turno successivo</small></span><span className={'switch '+(audioSettings.turnTotal!==false?'switch-on':'')}><i/></span></button>}
   <small>Importa audio che hai diritto di utilizzare.</small>

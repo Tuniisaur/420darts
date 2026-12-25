@@ -1,7 +1,10 @@
 import { unzipSync } from 'fflate';
+import arthurKeys from './arthurKeys.json';
 
 const DB='darts-caller-packs', STORE='packs', KEY='active';
-let current=null;
+const builtin={name:'Arthur · Inglese britannico',count:arthurKeys.length,builtin:true,
+ urls:Object.fromEntries(arthurKeys.map(key=>[key,`${import.meta.env.BASE_URL}audio/caller/arthur/${key}.mp3`]))};
+let current=builtin;
 function database(){
  return new Promise((resolve,reject)=>{
   const request=indexedDB.open(DB,1);
@@ -19,12 +22,13 @@ async function storage(mode,operation){
  });
 }
 function setCurrent(pack){
- if(current)for(const url of Object.values(current.urls))URL.revokeObjectURL(url);
- current=pack?{name:pack.name,urls:Object.fromEntries(Object.entries(pack.files).map(([key,blob])=>[key,URL.createObjectURL(blob)]))}:null;
- return current?{name:current.name,count:Object.keys(current.urls).length}:null;
+ if(current&&!current.builtin)for(const url of Object.values(current.urls))URL.revokeObjectURL(url);
+ current=pack?{name:pack.name,urls:Object.fromEntries(Object.entries(pack.files).map(([key,blob])=>[key,URL.createObjectURL(blob)]))}:builtin;
+ return {name:current.name,count:Object.keys(current.urls).length,builtin:!!current.builtin};
 }
 export async function loadCallerPack(){
- return setCurrent(await storage('readonly',store=>store.get(KEY)));
+ try{return setCurrent(await storage('readonly',store=>store.get(KEY)))}
+ catch{return setCurrent(null)}
 }
 function soundKey(filename){
  const name=filename.split(/[\\/]/).at(-1).toLowerCase();
@@ -52,7 +56,7 @@ export async function importCallerPack(selection){
  return setCurrent({name,files});
 }
 export async function removeCallerPack(){
- await storage('readwrite',store=>store.delete(KEY));setCurrent(null);
+ await storage('readwrite',store=>store.delete(KEY));return setCurrent(null);
 }
 export function callerSound({score,zone,number,win,bust,is180},bySector){
  if(!current)return null;

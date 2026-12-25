@@ -99,6 +99,6 @@ export async function testVoice(style){
  return playVoice('/audio/voice/'+(arena?'en':'it')+'/180.wav',null,false);
 }
 export function readAudioSettings(){
- try{const s=JSON.parse(localStorage.getItem('darts.audioSettings')||'{}');return {sound:s.sound!==false,voice:s.voice===true,style:s.style==='caller'?'caller':s.style==='arena'?'arena':'it',bySector:s.bySector===true,turnTotal:s.turnTotal!==false}}
- catch{return {sound:true,voice:false,style:'it',bySector:false,turnTotal:true}}
+ try{const s=JSON.parse(localStorage.getItem('darts.audioSettings')||'{}');const migrated=s.arthurDefault===true;return {arthurDefault:true,sound:s.sound!==false,voice:migrated?s.voice!==false:true,style:migrated&&['it','arena','caller'].includes(s.style)?s.style:'caller',bySector:s.bySector===true,turnTotal:s.turnTotal!==false}}
+ catch{return {arthurDefault:true,sound:true,voice:true,style:'caller',bySector:false,turnTotal:true}}
 }

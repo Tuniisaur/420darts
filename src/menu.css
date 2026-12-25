@@ -350,3 +350,6 @@ button.setting-row { cursor: pointer; }
 
 .board-panel.board-expanded{background:radial-gradient(ellipse at center,#353c32,#171c17 78%)}
 .board-panel:not(.board-expanded) .canvas-wrap{background:radial-gradient(ellipse at center,#282f26,transparent 72%)}
+
+.audio-tests{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px}
+.audio-tests [role=status]{flex-basis:100%;font-size:12px;color:#b5bcaf}

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowLeft, ArrowRight, BarChart3, Crosshair, Maximize2, Minimize2, Play, RotateCcw, Settings, Sparkles, Undo2 } from 'lucide-react';
 import { supabase } from './supabase.js';
 import { NUMBERS, missResult, evaluateThrow, offBoardPoint } from './boardScoring.js';
-import { playCue, announceScore, readAudioSettings } from './matchExperience.js';
+import { playCue, announceScore, readAudioSettings, installAudioGestures, testSound, testVoice } from './matchExperience.js';
 import './style.css';
 import './menu.css';
 import { PlayerInsights, PlayerComparison } from './StatsInsights.jsx';
@@ -145,6 +145,8 @@ function App(){
  const [selectedPlayers,setSelectedPlayers]=useState(()=>readPlayers());
  const [motion,setMotion]=useState(true);
  const [audioSettings,setAudioSettings]=useState(readAudioSettings);
+ const [audioStatus,setAudioStatus]=useState('');
+ useEffect(()=>installAudioGestures(),[]);
  useEffect(()=>{try{localStorage.setItem('darts.audioSettings',JSON.stringify(audioSettings))}catch{}},[audioSettings]);
  const [matchMode,setMatchMode]=useState(301);
  const [teamMode,setTeamMode]=useState(false);
@@ -204,7 +206,7 @@ function App(){
   if(result.zone==='miss'&&!result.point)result={...result,point:offBoardPoint(darts.length)};
   const remainingBefore=score-total,{validFinish,bust}=evaluateThrow(remainingBefore,result),dart={...result,id:createId(),bust},history=[...matchThrows,{...result,player:activePlayer,score:dart.score,round:turn,remainingBefore,bust,doubleAttempt:!!doubleAttempt||validFinish,doubleTarget:doubleAttempt||(validFinish?(result.zone==='bull'?'bull':String(result.number)):null)}];
   const is180=total+result.score===180&&!bust;
-  if(audioSettings.sound){if(validFinish)playCue('win');else if(is180)playCue('180');else if(result.zone==='bull')playCue('bull')}
+  if(audioSettings.sound){if(validFinish)playCue('win');else if(is180)playCue('180');else if(result.zone==='bull')playCue('bull');else playCue(result.zone==='miss'?'miss':'hit')}
   if(audioSettings.voice)announceScore({score:result.score,remaining:remainingBefore-result.score,bust,win:validFinish,is180,player:activePlayer,style:audioSettings.style});
   setDoubleAttempt('');setDarts(current=>[...current,dart]);setMatchThrows(history);
   setMessage(bust?'BUST · Il punteggio torna a inizio turno.':validFinish?'HAI VINTO!':dart.label+' · '+dart.score+' punti');
@@ -222,8 +224,13 @@ function App(){
  if(screen==='playerStats')return <PlayerAdvancedStats name={selectedPlayer} stats={playerStats[selectedPlayer]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} history={matchHistory} onBack={()=>setScreen('stats')} onMatchClick={match=>{setSelectedMatch(match);setMatchDetailReturn('playerStats');setScreen('matchDetail')}} motion={motion}/>;
  if(screen==='matchDetail'&&selectedMatch)return <MatchDetail match={selectedMatch} onBack={()=>setScreen(matchDetailReturn)} motion={motion}/>;
  if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker="GIOCATORI E PREFERENZE" motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer}/>{roomError&&<p className="settings-save-error" role="alert">{roomError}</p>}<div className="settings-list settings-preferences">
- <button className="setting-row" role="switch" aria-checked={audioSettings.sound} onClick={()=>setAudioSettings(s=>({...s,sound:!s.sound}))}><span><b>Effetti sonori</b><small>Bullseye, 180 e vittoria</small></span><span className={'switch '+(audioSettings.sound?'switch-on':'')}><i/></span></button>
- <button className="setting-row" role="switch" aria-checked={audioSettings.voice} onClick={()=>setAudioSettings(s=>({...s,voice:!s.voice}))}><span><b>Annunciatore vocale</b><small>Legge punti e punteggio rimanente in italiano</small></span><span className={'switch '+(audioSettings.voice?'switch-on':'')}><i/></span></button>
+ <button className="setting-row" role="switch" aria-checked={audioSettings.sound} onClick={()=>setAudioSettings(s=>({...s,sound:!s.sound}))}><span><b>Effetti sonori</b><small>Ogni lancio, bullseye, 180 e vittoria</small></span><span className={'switch '+(audioSettings.sound?'switch-on':'')}><i/></span></button>
+ <button className="setting-row" role="switch" aria-checked={audioSettings.voice} onClick={()=>setAudioSettings(s=>({...s,voice:!s.voice}))}><span><b>Annunciatore vocale</b><small>Legge punti e punteggio nella lingua selezionata</small></span><span className={'switch '+(audioSettings.voice?'switch-on':'')}><i/></span></button>
+ <div className="audio-tests">
+  <button type="button" className="board-view-button" onClick={()=>{setAudioStatus('Prova in corso…');testSound().then(ok=>setAudioStatus(ok?'Suono riprodotto.':'Riproduzione bloccata. Controlla volume e permessi audio del browser.'))}}>Prova suono</button>
+  <button type="button" className="board-view-button" onClick={()=>setAudioStatus(testVoice(audioSettings.style)?'Annuncio richiesto.':'Voce non disponibile su questo dispositivo.')}>Prova voce</button>
+  <span role="status">{audioStatus}</span>
+ </div>
  <label className="voice-style-select">Stile della voce
   <select value={audioSettings.style} onChange={e=>setAudioSettings(s=>({...s,style:e.target.value}))}>
    <option value="arena">Arena · inglese sintetico</option><option value="it">Italiano sintetico</option>

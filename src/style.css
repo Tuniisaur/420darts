@@ -10,3 +10,7 @@
 .next-btn span{font:500 16px 'DM Sans',sans-serif;line-height:10px}
 .actions button:disabled{opacity:.68;cursor:default}
 .actions button:focus-visible{outline:2px solid #f1f0eb;outline-offset:3px}
+
+.miss-btn{width:100%;min-height:44px;margin-top:12px;border:1px solid #485331;border-radius:7px;background:#22291b;color:var(--lime);font:600 11px 'DM Sans',system-ui,sans-serif;letter-spacing:.7px;cursor:pointer}
+.miss-btn:hover:not(:disabled){background:#303a23}
+.miss-btn:disabled{opacity:.42;cursor:default}

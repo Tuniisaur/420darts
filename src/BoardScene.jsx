@@ -1,9 +1,8 @@
-import React, { useMemo } from 'react';
-import { Canvas, useLoader } from '@react-three/fiber';
+import React, { useLayoutEffect, useMemo } from 'react';
+import { Canvas, useLoader, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { scoreBoardPoint, missResult } from './boardScoring.js';
 
-const NUMBERS = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
-const STEP = Math.PI * 2 / 20;
 function Dart({d,index}) {
   // Local +Z runs from the flight toward the point. Keep the point on the
   // photographed board and let the barrel and flight project toward camera.
@@ -28,13 +27,24 @@ function Dart({d,index}) {
 function Board({darts,onHit}) {
  const image=useLoader(THREE.TextureLoader,'/dartboard-reference.png');
  image.colorSpace=THREE.SRGBColorSpace;image.anisotropy=8;
- const onBoard=(e)=>{e.stopPropagation();const p=e.point.clone();const r=Math.hypot(p.x,p.y),idx=Math.floor((((Math.atan2(p.x,p.y)+Math.PI/20)%(2*Math.PI)+2*Math.PI)%(2*Math.PI))/STEP),n=NUMBERS[idx];if(r>.708){onHit({score:0,label:'FUORI BERSAGLIO',point:p,zone:'miss',number:null});return}let score=n,label=String(n),zone='single';if(r<=.022){score=50;label='BULLSEYE';zone='bull'}else if(r<=.05){score=25;label='25';zone='outerbull'}else if(r>=.559&&r<=.609){score=n*2;label=`DOPPIO ${n}`;zone='double'}else if(r>=.304&&r<=.326){score=n*3;label=`TRIPLO ${n}`;zone='triple'}onHit({score,label,point:p,zone,number:n,x:p.x/.708,y:p.y/.708})};
- return <group onPointerDown={onBoard}>
+ const onBoard=(e)=>{e.stopPropagation();onHit(scoreBoardPoint(e.point.x,e.point.y))};
+ return <group>
   <mesh position={[0,0,-.09]} rotation={[Math.PI/2,0,0]} castShadow receiveShadow><cylinderGeometry args={[.715,.715,.15,128]}/><meshStandardMaterial color="#141516" roughness={.48} metalness={.18}/></mesh>
   <mesh position={[0,0,-.006]} rotation={[Math.PI/2,0,0]} castShadow><cylinderGeometry args={[.709,.709,.024,128]}/><meshStandardMaterial color="#292929" roughness={.68} metalness={.12}/></mesh>
   <mesh position={[0,0,.012]} onPointerDown={onBoard} castShadow><circleGeometry args={[.708,160]}/><meshBasicMaterial map={image} toneMapped={false}/></mesh>
   <mesh position={[0,0,.014]}><torusGeometry args={[.709,.003,8,160]}/><meshStandardMaterial color="#aaa9a4" metalness={.8} roughness={.32}/></mesh>
-  {darts.map((d,i)=><Dart key={d.id} d={d} index={i}/>)}
+  {darts.map((d,i)=>d.zone!=='miss'&&d.point?<Dart key={d.id} d={d} index={i}/>:null)}
  </group>
 }
-export default function BoardScene({darts,onHit}) {return <Canvas shadows dpr={[1,1.8]} camera={{position:[0,-.16,2.75],fov:36,near:.1,far:20}} gl={{antialias:true,alpha:true}}><ambientLight intensity={1.6}/><directionalLight position={[-3,4,5]} intensity={3.1} castShadow shadow-mapSize={[1024,1024]}/><pointLight position={[3,-1,2]} intensity={.6} color="#e7c894"/><Board darts={darts} onHit={onHit}/></Canvas>}
+function FitBoardCamera() {
+ const {camera,size}=useThree();
+ useLayoutEffect(()=>{
+  if(!size.width||!size.height)return;
+  const aspect=size.width/size.height;
+  const distance=camera.position.length()-.012;
+  camera.fov=Math.min(100,2*Math.atan(.715/(distance*Math.min(1,aspect)*.93))*180/Math.PI);
+  camera.updateProjectionMatrix();
+ },[camera,size.width,size.height]);
+ return null;
+}
+export default function BoardScene({darts,onHit}) {return <Canvas onPointerMissed={()=>onHit(missResult())} shadows dpr={[1,1.8]} camera={{position:[0,-.16,2.75],fov:36,near:.1,far:20}} gl={{antialias:true,alpha:true}}><FitBoardCamera/><ambientLight intensity={1.6}/><directionalLight position={[-3,4,5]} intensity={3.1} castShadow shadow-mapSize={[1024,1024]}/><pointLight position={[3,-1,2]} intensity={.6} color="#e7c894"/><Board darts={darts} onHit={onHit}/></Canvas>}

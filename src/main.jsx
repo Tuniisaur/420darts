@@ -6,6 +6,8 @@ import { NUMBERS, missResult, evaluateThrow, offBoardPoint } from './boardScorin
 import { loadCallerPack, importCallerPack, removeCallerPack } from './dartsCaller.js';
 import { announceScore, announceCallerTurn, readAudioSettings, installAudioGestures, testVoice } from './matchExperience.js';
 import TournamentPanel from './TournamentPanel.jsx';
+import RoomsPanel from './RoomsPanel.jsx';
+import { readRoomState, makeRoomStatePayload, roomStorageKey, upsertRoomSummary, isMissingRpcError } from './roomCollection.js';
 import VictoryCelebration from './VictoryCelebration.jsx';
 import {createTournament,recordTournamentWinner,renameTournamentPlayer} from './tournament.js';
 import {Trophy} from 'lucide-react';
@@ -83,7 +85,10 @@ function GameBackdrop({motion=true}){
  return <canvas className="menu-video" ref={canvasRef} aria-hidden="true"/>;
 }
 function MenuButton({number,label,caption,icon,onClick,primary=false}){return <button className={'menu-button '+(primary?'menu-button-primary':'')} onClick={onClick}><span className="menu-button-number">{number}</span><span className="menu-button-icon">{icon}</span><span className="menu-button-copy"><b>{label}</b><small>{caption}</small></span><ArrowRight className="menu-button-arrow" size={18}/></button>}
-function HomeScreen({onStart,onStats,onSettings,onTournament,motion,roomLoading,roomError,onRetry}){return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="menu-content"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><div className="menu-options"><MenuButton number="01" label="NUOVA PARTITA" caption="301 O 501 · DOPPIO OUT" icon={<Play size={17} fill="currentColor"/>} onClick={onStart} primary/><MenuButton number="02" label="STATISTICHE" caption="GIOCATORI E STORICO" icon={<BarChart3 size={17}/>} onClick={onStats}/><MenuButton number="03" label="TORNEO" caption="ELIMINAZIONE DIRETTA" icon={<Trophy size={17}/>} onClick={onTournament}/><MenuButton number="04" label="IMPOSTAZIONI" caption="GIOCATORI E PREFERENZE" icon={<Settings size={17}/>} onClick={onSettings}/></div>{(roomLoading||roomError)&&<div className={'room-status '+(roomError?'room-status-error':'')} role="status"><span>{roomLoading?'SINCRONIZZAZIONE DELLA SALA…':roomError}</span>{roomError&&<button onClick={onRetry}>RIPROVA</button>}</div>}</section></main>}
+function HomeScreen({onStart,onStats,onSettings,onTournament,onRooms,roomName,motion,roomLoading,roomError,onRetry}){return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="menu-content"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><div className="menu-options"><MenuButton number="01" label="NUOVA PARTITA" caption="301 O 501 · DOPPIO OUT" icon={<Play size={17} fill="currentColor"/>} onClick={onStart} primary/><MenuButton number="02" label="STATISTICHE" caption="GIOCATORI E STORICO" icon={<BarChart3 size={17}/>} onClick={onStats}/><MenuButton number="03" label="TORNEO" caption="ELIMINAZIONE DIRETTA" icon={<Trophy size={17}/>} onClick={onTournament}/><MenuButton number="04" label="IMPOSTAZIONI" caption="GIOCATORI E PREFERENZE" icon={<Settings size={17}/>} onClick={onSettings}/><MenuButton number="05" label="STANZE" caption={roomName||"GESTISCI LE STANZE"} icon={<Crosshair size={17}/>} onClick={onRooms}/></div>{(roomLoading||roomError)&&<div className={'room-status '+(roomError?'room-status-error':'')} role="status"><span>{roomLoading?'SINCRONIZZAZIONE DELLA SALA…':roomError}</span>{roomError&&<button onClick={onRetry}>RIPROVA</button>}</div>}</section></main>}
+function RoomGateScreen({motion,busy,error,onCreate,onJoin}){
+ return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="room-gate-shell"><div className="room-gate-head"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><p>Ogni gruppo ha la propria stanza privata con giocatori, statistiche e storico separati. Entra con il codice invito oppure crea una nuova stanza.</p></div><div className="room-gate-card"><RoomsPanel rooms={[]} activeRoomId={null} activePlayersCount={0} activeStatsCount={0} multiRoomReady={true} busy={busy} onSelect={()=>{}} onCreate={onCreate} onJoin={onJoin} onRename={async()=>({ok:false})} onLeave={async()=>({ok:false})}/>{error&&<p className="room-error" role="alert">{error}</p>}</div></section></main>;
+}
 function MenuSubpage({title,kicker,onBack,children,motion}){return <main className="game-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><button className="page-back floating-back" onClick={onBack} aria-label="Torna alla home"><span className="page-back-icon"><ArrowLeft size={16}/></span><span>INDIETRO</span></button><section className="submenu-content"><div className="menu-eyebrow"><span/> {kicker}</div><h1 className="submenu-title">{title}<span className="title-dot">.</span></h1>{children}</section></main>}
 function AbortMatchDialog({onCancel,onConfirm}){return <div className="abort-dialog-backdrop" role="presentation"><section className="abort-dialog" role="alertdialog" aria-modal="true" aria-labelledby="abort-title" aria-describedby="abort-description"><div className="menu-eyebrow"><span/> PARTITA IN CORSO</div><h2 id="abort-title">Annullare la partita?</h2><p id="abort-description">I lanci e il punteggio di questa partita verranno scartati e non finiranno nello storico.</p><div className="abort-dialog-actions"><button className="abort-continue" onClick={onCancel}>CONTINUA PARTITA</button><button className="abort-confirm" onClick={onConfirm}>ANNULLA PARTITA</button></div></section></div>}
 function readPlayers(){try{const value=JSON.parse(localStorage.getItem('darts.players')||'["Giocatore 1"]');return Array.isArray(value)?value.filter(v=>typeof v==='string'&&v.trim()):['Giocatore 1']}catch{return ['Giocatore 1']}}
@@ -106,7 +111,7 @@ function getCheckoutSuggestions(remaining,dartsLeft){
  return unique.slice(0,3);
 }
 function CheckoutSuggestions({remaining,dartsLeft}){const suggestions=useMemo(()=>getCheckoutSuggestions(remaining,dartsLeft),[remaining,dartsLeft]);if(remaining>170||remaining<2||dartsLeft<1)return null;return <section className="checkout-hints"><div className="checkout-hints-head"><span>CHIUSURE POSSIBILI</span><small>{dartsLeft} {dartsLeft===1?'FRECCETTA':'FRECCETTE'} RIMASTE</small></div>{suggestions.length?<div className="checkout-routes">{suggestions.map((route,i)=><div className={'checkout-route '+(i===0?'checkout-route-best':'')} key={route.join('-')}><span>{i===0?'CONSIGLIATA':'ALTERNATIVA'}</span><b>{route.join('  ·  ')}</b></div>)}</div>:<p className="no-checkout">Nessuna chiusura disponibile in {dartsLeft} {dartsLeft===1?'freccetta':'freccette'}.</p>}</section>}
-function SetupScreen({players,selectedPlayers,onToggle,onStart,onBack,motion}){const [mode,setMode]=useState(301),[teamMode,setTeamMode]=useState(false),canStart=teamMode?selectedPlayers.length===4:selectedPlayers.length===2;return <MenuSubpage title="NUOVA PARTITA" kicker="SCEGLI LE REGOLE" motion={motion} onBack={onBack}><div className="game-type-picker"><button className={!teamMode?'game-type-selected':''} onClick={()=>setTeamMode(false)}>1 VS 1</button><button className={teamMode?'game-type-selected':''} onClick={()=>setTeamMode(true)}>SQUADRE 2 VS 2</button></div><div className="mode-grid">{[301,501].map(value=><button key={value} className={'mode-card '+(mode===value?'mode-selected':'')} onClick={()=>setMode(value)}><span>{teamMode?'02 — SFIDA A SQUADRE':'01 — SFIDA 1 VS 1'}</span><strong>{value}</strong><small>DOPPIO OUT</small></button>)}</div><div className="setup-players"><div className="setup-section-title">GIOCATORI <span>{selectedPlayers.length} / {teamMode?4:2} SELEZIONATI</span></div><p className="team-setup-hint">{teamMode?'Scegli 4 giocatori: i primi due formeranno la Squadra 1, gli altri due la Squadra 2.':'Scegli 2 giocatori per la sfida uno contro uno.'}</p><div className="player-picker">{players.map(name=>{const selectedIndex=selectedPlayers.indexOf(name);return <button key={name} className={'player-chip '+(selectedIndex>=0?'player-chip-selected':'')} onClick={()=>onToggle(name,teamMode?4:2)}><span className="player-initial">{name.trim().charAt(0).toUpperCase()}</span><span>{name}</span><span className="player-check">{selectedIndex>=0?teamMode?selectedIndex<2?'S1':'S2':'✓':'+'}</span></button>})}</div></div><button className="start-match" disabled={!canStart} onClick={()=>onStart(mode,selectedPlayers,teamMode)}><Play size={17} fill="currentColor"/> {teamMode?'INIZIA SFIDA 2 VS 2':'INIZIA SFIDA 1 VS 1'} · {mode} <ArrowRight size={17}/></button></MenuSubpage>}
+function SetupScreen({players,selectedPlayers,onToggle,onStart,onBack,onGoSettings,roomName,motion}){const [mode,setMode]=useState(301),[teamMode,setTeamMode]=useState(false),canStart=teamMode?selectedPlayers.length===4:selectedPlayers.length===2;return <MenuSubpage title="NUOVA PARTITA" kicker={roomName?`SCEGLI LE REGOLE · ${roomName.toUpperCase()}`:"SCEGLI LE REGOLE"} motion={motion} onBack={onBack}><div className="game-type-picker"><button className={!teamMode?'game-type-selected':''} onClick={()=>setTeamMode(false)}>1 VS 1</button><button className={teamMode?'game-type-selected':''} onClick={()=>setTeamMode(true)}>SQUADRE 2 VS 2</button></div><div className="mode-grid">{[301,501].map(value=><button key={value} className={'mode-card '+(mode===value?'mode-selected':'')} onClick={()=>setMode(value)}><span>{teamMode?'02 — SFIDA A SQUADRE':'01 — SFIDA 1 VS 1'}</span><strong>{value}</strong><small>DOPPIO OUT</small></button>)}</div><div className="setup-players"><div className="setup-section-title">GIOCATORI <span>{selectedPlayers.length} / {teamMode?4:2} SELEZIONATI</span></div><p className="team-setup-hint">{teamMode?'Scegli 4 giocatori: i primi due formeranno la Squadra 1, gli altri due la Squadra 2.':'Scegli 2 giocatori per la sfida uno contro uno.'}</p>{players.length?<div className="player-picker">{players.map(name=>{const selectedIndex=selectedPlayers.indexOf(name);return <button key={name} className={'player-chip '+(selectedIndex>=0?'player-chip-selected':'')} onClick={()=>onToggle(name,teamMode?4:2)}><span className="player-initial">{name.trim().charAt(0).toUpperCase()}</span><span>{name}</span><span className="player-check">{selectedIndex>=0?teamMode?selectedIndex<2?'S1':'S2':'✓':'+'}</span></button>})}</div>:<div className="setup-empty-room"><span>Nessun giocatore in questa stanza. Aggiungi i giocatori per iniziare.</span>{onGoSettings&&<button type="button" className="board-view-button" onClick={onGoSettings}>Aggiungi giocatori</button>}</div>}</div><button className="start-match" disabled={!canStart} onClick={()=>onStart(mode,selectedPlayers,teamMode)}><Play size={17} fill="currentColor"/> {teamMode?'INIZIA SFIDA 2 VS 2':'INIZIA SFIDA 1 VS 1'} · {mode} <ArrowRight size={17}/></button></MenuSubpage>}
 function PlayerSettings({players,onAdd,onRemove,onRename}){const [name,setName]=useState(''),[drafts,setDrafts]=useState({});useEffect(()=>setDrafts(Object.fromEntries(players.map(player=>[player,player]))),[players]);return <div className="player-settings"><form className="add-player-form" onSubmit={e=>{e.preventDefault();if(onAdd(name))setName('')}}><input aria-label="Nome giocatore" placeholder="Nome del giocatore" value={name} maxLength={24} onChange={e=>setName(e.target.value)}/><button type="submit" disabled={!name.trim()}>AGGIUNGI <span>+</span></button></form><div className="setup-section-title">GIOCATORI REGISTRATI <span>{players.length}</span></div>{players.length?<div className="settings-player-list">{players.map(player=><div className="settings-player" key={player}><span className="player-initial">{player.trim().charAt(0).toUpperCase()}</span><input aria-label={'Modifica '+player} value={drafts[player]??player} maxLength={24} onChange={e=>setDrafts(current=>({...current,[player]:e.target.value}))} onBlur={()=>{const next=(drafts[player]||'').trim();if(next&&next!==player)onRename(player,next);else setDrafts(current=>({...current,[player]:player}))}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><button aria-label={'Rimuovi '+player} onClick={()=>onRemove(player)}>×</button></div>)}</div>:<p className="empty-players">Aggiungi almeno un giocatore per iniziare una partita.</p>}</div>}
 function PlayerStatCard({name,stats,onClick}){const average=stats.darts?((stats.scored/stats.darts)*3).toFixed(1):'—';return <button className="stats-player-card" onClick={onClick}><div className="stats-player-heading"><span className="player-initial">{name.trim().charAt(0).toUpperCase()}</span><strong>{name}</strong><span className="player-detail-link">VEDI DETTAGLI <ArrowRight size={13}/></span></div><div className="stats-values"><div><b>{stats.games}</b><span>PARTITE</span></div><div><b>{stats.wins}</b><span>VITTORIE</span></div><div><b>{average}</b><span>MEDIA / 3 DARDI</span></div><div><b>{stats.bestCheckout||'—'}</b><span>MIGLIOR CHECKOUT</span></div></div></button>}
 function MatchHistoryCard({match,onClick,player}){const result=match.results?.[player],isWinner=player&&(match.winners?.includes(player)||match.winner===player);return <button type="button" className="history-card history-card-button" onClick={onClick}><div className="history-main"><div className="history-result"><strong>{player?(isWinner?'VITTORIA':'PARTITA'):(match.winnerTeam||match.winner)}</strong><span>{player&&result?`${result.points} PUNTI · ${result.darts} LANCI`:player?'APRI DETTAGLI':match.winnerTeam?'SQUADRA VINCITRICE':'VINCITORE'}</span></div><div className="history-meta"><b>{match.teamMode?'SQUADRE · ':''}{match.mode} · DOPPIO OUT</b><span>{new Date(match.date).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})}</span></div><div className="history-checkout"><b>{player&&!isWinner?'—':match.checkout}</b><span>CHECKOUT</span></div></div><div className="history-players">GIOCATORI: {(match.players||[]).join(' · ')} <i/> {match.throws} LANCI <ArrowRight size={14}/></div></button>}
@@ -139,11 +144,17 @@ function App(){
  const [selectedMatch,setSelectedMatch]=useState(null);
  const [matchDetailReturn,setMatchDetailReturn]=useState('stats');
  const [roomId,setRoomId]=useState(null);
+ const [rooms,setRooms]=useState([]);
+ const [multiRoomReady,setMultiRoomReady]=useState(false);
+ const [roomBusy,setRoomBusy]=useState(false);
  const [roomLoading,setRoomLoading]=useState(true);
  const [roomError,setRoomError]=useState('');
  const [cloudReady,setCloudReady]=useState(false);
  const skipCloudWrite=useRef(false);
+ const saveTimerRef=useRef(null);
  const roomRevision=useRef(0);
+ const activeRoom=rooms.find(r=>r.id===roomId)||null;
+ const activeRoomName=activeRoom?.room_name||'';
  const [selectedPlayers,setSelectedPlayers]=useState(()=>readPlayers());
  const [motion,setMotion]=useState(true);
  const [audioSettings,setAudioSettings]=useState(readAudioSettings);
@@ -192,14 +203,191 @@ function App(){
  const turnBust=darts.some(dart=>dart.bust)||(darts.length>0&&(score-total<0||score-total===1||(score-total===0&&!['double','bull'].includes(darts.at(-1).zone))));
 
  async function ensureAnonymousSession(){if(!supabase)throw new Error('Configurazione Supabase mancante.');const {data:{session}}=await supabase.auth.getSession();if(session)return;const {error}=await supabase.auth.signInAnonymously();if(error)throw error}
- async function openSharedRoom(id,seed=null){if(!supabase)throw new Error('Configurazione Supabase mancante.');setRoomLoading(true);setRoomError('');await ensureAnonymousSession();let row;if(seed){const {data,error}=await supabase.from('darts_room_state').upsert({room_id:id,...seed,updated_at:new Date().toISOString()},{onConflict:'room_id'}).select().single();if(error)throw error;row=data}else{const {data,error}=await supabase.from('darts_room_state').select('*').eq('room_id',id).single();if(error)throw error;row=data}roomRevision.current=Number(row.revision||0);skipCloudWrite.current=true;const nextPlayers=Array.isArray(row.players)?row.players:['Giocatore 1'],nextStats=row.player_stats||{},nextHistory=Array.isArray(row.match_history)?row.match_history:[],preferences=row.preferences||{},active=row.active_match;setPlayers(nextPlayers);setSelectedPlayers(preferences.selected_players||nextPlayers);setMotion(preferences.motion??true);setTournaments(Array.isArray(preferences.tournaments)?preferences.tournaments:[]);setTournamentLink(active?.tournamentLink||null);setPlayerStats(nextStats);setMatchHistory(nextHistory);if(active){setMatchMode(active.mode||301);setTeamMode(!!active.teamMode);setMatchTeams(active.teams||[]);setMatchPlayers(active.players||[]);setPlayerScores(active.scores||{});setActiveIndex(active.activeIndex||0);setTurn(active.turn||1);setDarts(active.darts||[]);setMatchThrows(active.throws||[]);setMessage(active.message||'Partita ripristinata.');setWon(!!active.won)}else{setTeamMode(false);setMatchTeams([]);setMatchPlayers([]);setPlayerScores({});setDarts([]);setMatchThrows([]);setWon(false)}localStorage.setItem('darts.players',JSON.stringify(nextPlayers));localStorage.setItem('darts.playerStats',JSON.stringify(nextStats));localStorage.setItem('darts.matchHistory',JSON.stringify(nextHistory));localStorage.setItem('darts.roomId',id);setRoomId(id);setCloudReady(true);setRoomLoading(false);setScreen(active?'game':'home')}
- async function autoJoinSharedRoom(){try{setRoomLoading(true);setRoomError('');await ensureAnonymousSession();const {data,error}=await supabase.rpc('join_shared_darts_room');if(error)throw error;const seed=data.is_new?{players,player_stats:playerStats,match_history:matchHistory}:null;await openSharedRoom(data.room_id,seed)}catch(error){setRoomError(error.message||'Connessione Supabase non riuscita.');setRoomLoading(false)}}
+
+ const cancelPendingSave=useCallback(()=>{
+  if(saveTimerRef.current){clearTimeout(saveTimerRef.current);saveTimerRef.current=null}
+ },[]);
+ const applyRoomSnapshot=useCallback(state=>{
+  setPlayers(state.players||[]);setSelectedPlayers(state.selectedPlayers||[]);
+  setPlayerStats(state.stats||{});setMatchHistory(state.history||[]);setTournaments(state.tournaments||[]);
+  setMotion(state.motion??true);setSelectedPlayer('');setSelectedMatch(null);setFocusedTournament(null);
+  const active=state.activeMatch;
+  setTournamentLink(active?.tournamentLink||null);
+  setMatchMode(active?.mode||301);setTeamMode(!!active?.teamMode);setMatchTeams(active?.teams||[]);
+  setMatchPlayers(active?.players||[]);setPlayerScores(active?.scores||{});setActiveIndex(active?.activeIndex||0);
+  setTurn(active?.turn||1);setDarts(active?.darts||[]);setMatchThrows(active?.throws||[]);
+  setMessage(active?.message||'Tocca il bersaglio per segnare il primo lancio.');setWon(!!active?.won);setLastTurn(null);
+ },[]);
+ const acceptCloudRow=useCallback(row=>{
+  const state=readRoomState(row);
+  applyRoomSnapshot(state);
+  return state;
+ },[applyRoomSnapshot]);
+ const openSharedRoom=useCallback(async(id,{seed=null,keepScreen=false}={})=>{
+  if(!supabase)throw new Error('Configurazione Supabase mancante.');
+  cancelPendingSave();
+  setRoomLoading(true);setRoomError('');await ensureAnonymousSession();
+  let row;
+  if(seed){const {data,error}=await supabase.from('darts_room_state').upsert({room_id:id,...seed,updated_at:new Date().toISOString()},{onConflict:'room_id'}).select().single();if(error)throw error;row=data}
+  else{const {data,error}=await supabase.from('darts_room_state').select('*').eq('room_id',id).single();if(error)throw error;row=data}
+  roomRevision.current=Number(row.revision||0);skipCloudWrite.current=true;
+  const state=acceptCloudRow(row);
+  try{localStorage.setItem('darts.roomId',id)}catch{}
+  setRoomId(id);setCloudReady(true);setRoomLoading(false);
+  if(!keepScreen)setScreen(state.activeMatch?'game':'home');
+ },[acceptCloudRow,cancelPendingSave]);
+ const fetchMyRooms=useCallback(async()=>{
+  const {data,error}=await supabase.rpc('list_my_darts_rooms');
+  if(error)throw error;
+  return Array.isArray(data)?data:[];
+ },[]);
+ async function autoJoinSharedRoom(){
+  try{
+   setRoomLoading(true);setRoomError('');await ensureAnonymousSession();
+   let list=null;
+   try{
+    list=await fetchMyRooms();
+    setMultiRoomReady(true);
+   }catch(err){
+    if(isMissingRpcError(err))setMultiRoomReady(false);
+    else throw err;
+   }
+   if(list){
+    setRooms(list);
+    if(!list.length){
+     // Privacy: never auto-join an existing group's room on a brand-new device.
+     setCloudReady(false);setRoomId(null);setRoomLoading(false);setScreen('gate');
+     return;
+    }
+    let savedId='';try{savedId=localStorage.getItem('darts.roomId')||''}catch{}
+    const target=list.find(r=>r.id===savedId)||list[0];
+    if(target)await openSharedRoom(target.id);
+    return;
+   }
+   // Fallback before SQL migration is applied.
+   const {data,error}=await supabase.rpc('join_shared_darts_room');if(error)throw error;
+   const seed=data.is_new?{players,player_stats:playerStats,match_history:matchHistory,preferences:{tournaments,motion}}:null;
+   await openSharedRoom(data.room_id,{seed});
+   setRooms([{id:data.room_id,room_name:'Sala principale',invite_code:'',players_count:players.length,matches_count:matchHistory.length}]);
+  }catch(error){setRoomError(error.message||'Connessione Supabase non riuscita.');setRoomLoading(false)}
+ }
  useEffect(()=>{autoJoinSharedRoom()},[]);
- useEffect(()=>{if(!roomId||!cloudReady||!supabase)return;const channel=supabase.channel(`darts-room-${roomId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'darts_room_state',filter:`room_id=eq.${roomId}`},payload=>{const row=payload.new;if(!row||Number(row.revision||0)<=roomRevision.current)return;roomRevision.current=Number(row.revision||0);skipCloudWrite.current=true;const nextPlayers=Array.isArray(row.players)?row.players:['Giocatore 1'],active=row.active_match,preferences=row.preferences||{};setPlayers(nextPlayers);setSelectedPlayers(preferences.selected_players||nextPlayers);setMotion(preferences.motion??true);setTournaments(Array.isArray(preferences.tournaments)?preferences.tournaments:[]);setTournamentLink(active?.tournamentLink||null);setPlayerStats(row.player_stats||{});setMatchHistory(Array.isArray(row.match_history)?row.match_history:[]);if(active){setMatchMode(active.mode||301);setTeamMode(!!active.teamMode);setMatchTeams(active.teams||[]);setMatchPlayers(active.players||[]);setPlayerScores(active.scores||{});setActiveIndex(active.activeIndex||0);setTurn(active.turn||1);setDarts(active.darts||[]);setMatchThrows(active.throws||[]);setMessage(active.message||'Partita ripristinata.');setWon(!!active.won)}localStorage.setItem('darts.players',JSON.stringify(nextPlayers));localStorage.setItem('darts.playerStats',JSON.stringify(row.player_stats||{}));localStorage.setItem('darts.matchHistory',JSON.stringify(row.match_history||[]))}).subscribe();return()=>{supabase.removeChannel(channel)}},[roomId,cloudReady]);
+ useEffect(()=>{
+  if(!roomId||!cloudReady||!supabase)return;
+  const channel=supabase.channel('darts-room-'+roomId).on('postgres_changes',{event:'UPDATE',schema:'public',table:'darts_room_state',filter:'room_id=eq.'+roomId},payload=>{
+   const row=payload.new;if(!row||Number(row.revision||0)<=roomRevision.current)return;
+   roomRevision.current=Number(row.revision||0);skipCloudWrite.current=true;acceptCloudRow(row);
+  }).subscribe();
+  return()=>{supabase.removeChannel(channel)};
+ },[roomId,cloudReady,acceptCloudRow]);
  const activeMatch=useMemo(()=>matchPlayers.length?{tournamentLink,mode:matchMode,teamMode,teams:matchTeams,players:matchPlayers,scores:playerScores,activeIndex,turn,darts,throws:matchThrows,message,won}:null,[matchPlayers,matchMode,teamMode,matchTeams,playerScores,activeIndex,turn,darts,matchThrows,message,won,tournamentLink]);
- const roomPreferences=useMemo(()=>({motion,selected_players:selectedPlayers,tournaments}),[motion,selectedPlayers,tournaments]);
- useEffect(()=>{try{localStorage.setItem('darts.tournaments',JSON.stringify(tournaments))}catch{}},[tournaments]);
- useEffect(()=>{if(!roomId||!cloudReady||!supabase)return;if(skipCloudWrite.current){skipCloudWrite.current=false;return}const timeout=setTimeout(async()=>{if(resetInProgress.current)return;const {data,error}=await supabase.rpc('save_darts_room_state',{p_room_id:roomId,p_expected_revision:roomRevision.current,p_state:{players,player_stats:playerStats,match_history:matchHistory,active_match:activeMatch,preferences:roomPreferences}});if(error){console.error('Errore salvataggio sala',error.message);setRoomError(`Salvataggio non riuscito: ${error.message}`);return}if(data.saved){roomRevision.current=Number(data.row.revision)}else{const row=data.row;roomRevision.current=Number(row.revision||0);const serverPlayers=Array.isArray(row.players)?row.players:['Giocatore 1'];setPlayers(serverPlayers);setSelectedPlayers(row.preferences?.selected_players||serverPlayers);setMotion(row.preferences?.motion??true);setTournaments(Array.isArray(row.preferences?.tournaments)?row.preferences.tournaments:[]);setTournamentLink(row.active_match?.tournamentLink||null);setPlayerStats(row.player_stats||{});setMatchHistory(Array.isArray(row.match_history)?row.match_history:[]);if(row.active_match){const m=row.active_match;setMatchMode(m.mode||301);setTeamMode(!!m.teamMode);setMatchTeams(m.teams||[]);setMatchPlayers(m.players||[]);setPlayerScores(m.scores||{});setActiveIndex(m.activeIndex||0);setTurn(m.turn||1);setDarts(m.darts||[]);setMatchThrows(m.throws||[]);setMessage(m.message||'Partita ripristinata.');setWon(!!m.won)}else{setTeamMode(false);setMatchTeams([]);setMatchPlayers([]);setPlayerScores({});setDarts([]);setMatchThrows([]);setWon(false)}setRoomError('La sala è stata aggiornata da un altro dispositivo. Ho caricato i dati più recenti; ripeti la modifica se necessario.')}} ,350);return()=>clearTimeout(timeout)},[roomId,cloudReady,players,playerStats,matchHistory,activeMatch,roomPreferences]);
+ const snapshot=useMemo(()=>({players,stats:playerStats,history:matchHistory,tournaments,selectedPlayers,activeMatch}),[players,playerStats,matchHistory,tournaments,selectedPlayers,activeMatch]);
+ const roomPayload=useMemo(()=>cloudReady?makeRoomStatePayload(snapshot,motion):null,[cloudReady,snapshot,motion]);
+ useEffect(()=>{
+  if(!roomId||!roomPayload)return;
+  try{
+   localStorage.setItem(roomStorageKey(roomId,'players'),JSON.stringify(roomPayload.players));
+   localStorage.setItem(roomStorageKey(roomId,'playerStats'),JSON.stringify(roomPayload.player_stats));
+   localStorage.setItem(roomStorageKey(roomId,'matchHistory'),JSON.stringify(roomPayload.match_history));
+  }catch{}
+ },[roomId,roomPayload]);
+ useEffect(()=>{
+  if(!roomId)return;
+  setRooms(prev=>prev.map(r=>r.id===roomId?{...r,players_count:players.length,matches_count:matchHistory.length}:r));
+ },[roomId,players.length,matchHistory.length]);
+ useEffect(()=>{
+  if(!roomId||!cloudReady||!supabase||!roomPayload)return;
+  if(skipCloudWrite.current){skipCloudWrite.current=false;return}
+  cancelPendingSave();
+  saveTimerRef.current=setTimeout(async()=>{
+   saveTimerRef.current=null;
+   if(resetInProgress.current)return;
+   const {data,error}=await supabase.rpc('save_darts_room_state',{p_room_id:roomId,p_expected_revision:roomRevision.current,p_state:roomPayload});
+   if(error){setRoomError('Salvataggio non riuscito: '+error.message);return}
+   if(data.saved){roomRevision.current=Math.max(roomRevision.current,Number(data.row.revision));return}
+   roomRevision.current=Number(data.row.revision||0);skipCloudWrite.current=true;acceptCloudRow(data.row);
+   setRoomError('La stanza è stata aggiornata da un altro dispositivo. Controlla i dati e ripeti la modifica se necessario.');
+  },350);
+  return cancelPendingSave;
+ },[roomId,cloudReady,roomPayload,acceptCloudRow,cancelPendingSave]);
+ async function selectRoom(id){
+  if(!id||id===roomId||roomBusy)return;
+  setRoomBusy(true);setRoomError('');
+  try{
+   await openSharedRoom(id,{keepScreen:false});
+   if(multiRoomReady)fetchMyRooms().then(setRooms).catch(()=>{});
+  }catch(error){setRoomError(error.message||'Apertura stanza non riuscita.')}
+  finally{setRoomBusy(false)}
+ }
+ async function createRoom(name){
+  if(!supabase||!multiRoomReady)return {ok:false,error:'Aggiorna prima il database Supabase.'};
+  setRoomBusy(true);setRoomError('');
+  try{
+   cancelPendingSave();
+   const {data,error}=await supabase.rpc('create_darts_room',{p_room_name:name});
+   if(error)throw error;
+   setRooms(prev=>upsertRoomSummary(prev,data));
+   await openSharedRoom(data.id,{keepScreen:true});
+   return {ok:true,room:data};
+  }catch(error){const msg=error.message||'Creazione stanza non riuscita.';setRoomError(msg);return {ok:false,error:msg}}
+  finally{setRoomBusy(false)}
+ }
+ async function joinRoomByCode(code){
+  if(!supabase||!multiRoomReady)return {ok:false,error:'Aggiorna prima il database Supabase.'};
+  setRoomBusy(true);setRoomError('');
+  try{
+   cancelPendingSave();
+   const {data,error}=await supabase.rpc('join_darts_room',{p_invite_code:code});
+   if(error)throw error;
+   const list=await fetchMyRooms();
+   setRooms(list);
+   await openSharedRoom(data.id,{keepScreen:true});
+   return {ok:true,room:data};
+  }catch(error){const msg=error.message||'Codice stanza non valido.';setRoomError(msg);return {ok:false,error:msg}}
+  finally{setRoomBusy(false)}
+ }
+ async function renameRoomById(id,name){
+  if(!supabase||!multiRoomReady)return {ok:false,error:'Aggiorna prima il database Supabase.'};
+  setRoomBusy(true);setRoomError('');
+  try{
+   const {data,error}=await supabase.rpc('rename_darts_room',{p_room_id:id,p_room_name:name});
+   if(error)throw error;
+   setRooms(prev=>upsertRoomSummary(prev,data));
+   return {ok:true,room:data};
+  }catch(error){const msg=error.message||'Rinomina non riuscita.';setRoomError(msg);return {ok:false,error:msg}}
+  finally{setRoomBusy(false)}
+ }
+ async function rotateRoomCodeById(id){
+  if(!supabase||!multiRoomReady)return {ok:false,error:'Aggiorna prima il database Supabase.'};
+  setRoomBusy(true);setRoomError('');
+  try{
+   const {data,error}=await supabase.rpc('rotate_darts_invite_code',{p_room_id:id});
+   if(error)throw error;
+   setRooms(prev=>upsertRoomSummary(prev,data));
+   return {ok:true,room:data};
+  }catch(error){const msg=error.message||'Cambio codice non riuscito.';setRoomError(msg);return {ok:false,error:msg}}
+  finally{setRoomBusy(false)}
+ }
+ async function leaveRoomById(id){
+  if(!supabase||!multiRoomReady)return {ok:false,error:'Aggiorna prima il database Supabase.'};
+  setRoomBusy(true);setRoomError('');
+  try{
+   cancelPendingSave();
+   const {error}=await supabase.rpc('leave_darts_room',{p_room_id:id});
+   if(error)throw error;
+   const remaining=rooms.filter(r=>r.id!==id);
+   setRooms(remaining);
+   if(id===roomId){
+    if(remaining.length){await openSharedRoom(remaining[0].id,{keepScreen:true})}
+    else{
+     try{localStorage.removeItem('darts.roomId')}catch{}
+     setRoomId(null);setCloudReady(false);setPlayers([]);setSelectedPlayers([]);setPlayerStats({});setMatchHistory([]);setTournaments([]);setScreen('gate');
+    }
+   }
+   return {ok:true};
+  }catch(error){const msg=error.message||'Uscita dalla stanza non riuscita.';setRoomError(msg);return {ok:false,error:msg}}
+  finally{setRoomBusy(false)}
+ }
 
  function beginSetup(){setSelectedPlayers([]);setScreen('setup')}
  function requestExitMatch(){if(won){if(tournamentLink){setFocusedTournament(tournamentLink.tournamentId);abortMatch()}else setScreen('home');return}if(matchPlayers.length)setShowAbortConfirm(true);else setScreen('home')}
@@ -222,28 +410,32 @@ function App(){
   try{
    const {data,error}=await supabase.rpc('save_darts_room_state',{
     p_room_id:roomId,p_expected_revision:roomRevision.current,
-    p_state:{players,player_stats:{},match_history:[],active_match:activeMatch,preferences:roomPreferences}
+    p_state:makeRoomStatePayload({...snapshot,stats:{},history:[]},motion)
    });
    if(error)throw error;
    if(!data?.saved)throw new Error('I dati della sala sono cambiati. Attendi la sincronizzazione e riprova.');
    roomRevision.current=Number(data.row.revision);
    skipCloudWrite.current=true;
    setPlayerStats({});setMatchHistory([]);setSelectedMatch(null);
-   localStorage.setItem('darts.playerStats','{}');localStorage.setItem('darts.matchHistory','[]');
-   setShowResetConfirm(false);setResetMessage('Statistiche e storico eliminati per tutta la sala.');
+   try{localStorage.setItem(roomStorageKey(roomId,'playerStats'),'{}');localStorage.setItem(roomStorageKey(roomId,'matchHistory'),'[]')}catch{}
+   setShowResetConfirm(false);setResetMessage('Statistiche e storico eliminati per questa stanza.');
   }catch(error){setResetMessage(error.message||'Eliminazione non riuscita. Riprova.')}
   finally{resetInProgress.current=false;setResetBusy(false)}
  }
- function addPlayer(value){const name=value.trim();if(!name||players.some(player=>player.toLowerCase()===name.toLowerCase()))return false;const next=[...players,name];setPlayers(next);localStorage.setItem('darts.players',JSON.stringify(next));return true}
- async function removePlayer(name){setRoomError('');if(!roomId||!supabase){setRoomError('Connessione al database non attiva.');return false}const {data,error}=await supabase.rpc('remove_darts_room_player',{p_room_id:roomId,p_player_name:name});if(error||!data){const detail=error?.message||'La sala non ha confermato la modifica.';console.error('Errore eliminazione giocatore',detail);setRoomError(`Salvataggio non riuscito: ${detail}`);return false}const next=Array.isArray(data.players)?data.players:[],nextSelected=data.preferences?.selected_players||next;roomRevision.current=Number(data.revision||roomRevision.current);skipCloudWrite.current=true;setPlayers(next);setSelectedPlayers(nextSelected);localStorage.setItem('darts.players',JSON.stringify(next));return true}
- function renamePlayer(oldName,value){const name=value.trim();if(!name||name===oldName||players.some(player=>player!==oldName&&player.toLowerCase()===name.toLowerCase()))return;setTournaments(previous=>previous.map(t=>renameTournamentPlayer(t,oldName,name)));const next=players.map(player=>player===oldName?name:player);setPlayers(next);setSelectedPlayers(current=>current.map(player=>player===oldName?name:player));localStorage.setItem('darts.players',JSON.stringify(next));if(playerStats[oldName]){const nextStats={...playerStats,[name]:playerStats[oldName]};delete nextStats[oldName];setPlayerStats(nextStats);localStorage.setItem('darts.playerStats',JSON.stringify(nextStats))}const renamedHistory=matchHistory.map(match=>{if(!match.players?.includes(oldName))return match;const results={...match.results};if(results[oldName]){results[name]=results[oldName];delete results[oldName]}return {...match,players:match.players.map(player=>player===oldName?name:player),winner:match.winner===oldName?name:match.winner,winners:match.winners?.map(player=>player===oldName?name:player),teams:match.teams?.map(team=>({...team,players:team.players.map(player=>player===oldName?name:player)})),results,dartLog:match.dartLog?.map(dart=>dart.player===oldName?{...dart,player:name}:dart)}});setMatchHistory(renamedHistory);localStorage.setItem('darts.matchHistory',JSON.stringify(renamedHistory))}
+ function addPlayer(value){const name=value.trim();if(!name||players.some(player=>player.toLowerCase()===name.toLowerCase()))return false;const next=[...players,name];setPlayers(next);return true}
+ function removePlayer(name){
+  setPlayers(current=>current.filter(player=>player!==name));
+  setSelectedPlayers(current=>current.filter(player=>player!==name));
+  return true;
+ }
+ function renamePlayer(oldName,value){const name=value.trim();if(!name||name===oldName||players.some(player=>player!==oldName&&player.toLowerCase()===name.toLowerCase()))return;setTournaments(previous=>previous.map(t=>renameTournamentPlayer(t,oldName,name)));const next=players.map(player=>player===oldName?name:player);setPlayers(next);setSelectedPlayers(current=>current.map(player=>player===oldName?name:player));if(playerStats[oldName]){const nextStats={...playerStats,[name]:playerStats[oldName]};delete nextStats[oldName];setPlayerStats(nextStats)}const renamedHistory=matchHistory.map(match=>{if(!match.players?.includes(oldName))return match;const results={...match.results};if(results[oldName]){results[name]=results[oldName];delete results[oldName]}return {...match,players:match.players.map(player=>player===oldName?name:player),winner:match.winner===oldName?name:match.winner,winners:match.winners?.map(player=>player===oldName?name:player),teams:match.teams?.map(team=>({...team,players:team.players.map(player=>player===oldName?name:player)})),results,dartLog:match.dartLog?.map(dart=>dart.player===oldName?{...dart,player:name}:dart)}});setMatchHistory(renamedHistory)}
  function finishMatch(winner,checkout,history,winningPlayers=[winner]){
-  setPlayerStats(previous=>{const next={...previous};for(const player of matchPlayers){const throws=history.filter(item=>item.player===player),groups=new Map();for(const item of throws)groups.set(item.round,[...(groups.get(item.round)||[]),item]);const scored=[...groups.values()].reduce((sum,group)=>sum+(group.some(item=>item.bust)?0:group.reduce((subtotal,item)=>subtotal+item.score,0)),0),old=next[player]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0};next[player]={games:old.games+1,wins:old.wins+(winningPlayers.includes(player)?1:0),scored:old.scored+scored,darts:old.darts+throws.length,bestCheckout:player===winner?Math.max(old.bestCheckout,checkout):old.bestCheckout}}localStorage.setItem('darts.playerStats',JSON.stringify(next));return next});
+  setPlayerStats(previous=>{const next={...previous};for(const player of matchPlayers){const throws=history.filter(item=>item.player===player),groups=new Map();for(const item of throws)groups.set(item.round,[...(groups.get(item.round)||[]),item]);const scored=[...groups.values()].reduce((sum,group)=>sum+(group.some(item=>item.bust)?0:group.reduce((subtotal,item)=>subtotal+item.score,0)),0),old=next[player]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0};next[player]={games:old.games+1,wins:old.wins+(winningPlayers.includes(player)?1:0),scored:old.scored+scored,darts:old.darts+throws.length,bestCheckout:player===winner?Math.max(old.bestCheckout,checkout):old.bestCheckout}}return next});
   const results=Object.fromEntries(matchPlayers.map(player=>{const darts=history.filter(item=>item.player===player),points=getPlayerRoundScores(history,player).reduce((sum,value)=>sum+value,0);return [player,{points,darts:darts.length}]}));
   const winners=teamMode?(matchTeams[activeTeamIndex]?.players||[winner]):[winner],winnerTeam=teamMode?matchTeams[activeTeamIndex]?.name:null;
   if(tournamentLink)setTournaments(previous=>previous.map(t=>t.id===tournamentLink.tournamentId?recordTournamentWinner(t,tournamentLink.matchId,winner):t));
   const entry={tournamentLink,id:createId(),date:new Date().toISOString(),mode:matchMode,teamMode,teams:matchTeams,players:[...matchPlayers],winner,winners,winnerTeam,checkout,throws:history.length,results,dartLog:history};
-  setMatchHistory(previous=>{const next=[entry,...previous];localStorage.setItem('darts.matchHistory',JSON.stringify(next));return next});
+  setMatchHistory(previous=>[entry,...previous]);
  }
  const hit=useCallback(result=>{
   if(won||turnBust||darts.length>=3)return;
@@ -258,22 +450,24 @@ function App(){
  function undo(){if(darts.length&&!won){setDarts(current=>current.slice(0,-1));setMatchThrows(current=>current.slice(0,-1));setMessage('Lancio annullato. Tocca il bersaglio.')}}
  function nextTurn(){if(darts.length<3&&!won&&!turnBust)return;setLastTurn({darts:[...darts],player:activePlayer,turn});if(audioSettings.voice&&audioSettings.style==='caller'&&audioSettings.turnTotal!==false&&!turnBust&&!won)announceCallerTurn(total);if(won){if(tournamentLink){setFocusedTournament(tournamentLink.tournamentId);abortMatch()}else{abortMatch();beginSetup()}return}const result=turnBust?score:score-total,scoreKey=teamMode?`team-${activeTeamIndex}`:activePlayer;setPlayerScores(current=>({...current,[scoreKey]:result<0||result===1?score:result}));setDarts([]);const nextIndex=(activeIndex+1)%matchPlayers.length;setActiveIndex(nextIndex);if(nextIndex===0)setTurn(current=>current+1);setMessage('Tocca il bersaglio per il prossimo lancio.')}
  function togglePlayer(name,limit=Infinity){setSelectedPlayers(current=>current.includes(name)?current.length>1?current.filter(player=>player!==name):current:current.length<limit?[...current,name]:current)}
- if(screen==='home')return <HomeScreen motion={motion} roomLoading={roomLoading} roomError={roomError} onRetry={autoJoinSharedRoom} onStart={beginSetup} onStats={()=>setScreen('stats')} onSettings={()=>setScreen('settings')} onTournament={()=>setScreen('tournament')}/>;
- if(screen==='tournament')return <MenuSubpage title="TORNEO" kicker="ELIMINAZIONE DIRETTA" motion={motion} onBack={()=>setScreen('home')}><TournamentPanel key={focusedTournament||'default'} players={players} tournaments={tournaments} initialId={focusedTournament} onCreate={data=>{const id=createId(),t=createTournament({id,...data});setTournaments(old=>[t,...old]);return id}} onPlay={(t,m)=>{setFocusedTournament(t.id);startMatch(t.mode,[m.a,m.b],false,{tournamentId:t.id,matchId:m.id})}}/></MenuSubpage>;
- if(screen==='setup')return <SetupScreen players={players} selectedPlayers={selectedPlayers} onToggle={togglePlayer} onStart={startMatch} onBack={()=>setScreen('home')} motion={motion}/>;
+ if(screen==='gate')return <RoomGateScreen motion={motion} busy={roomBusy||roomLoading} error={roomError} onCreate={async name=>{const res=await createRoom(name);if(res?.ok)setScreen('rooms');return res}} onJoin={async code=>{const res=await joinRoomByCode(code);if(res?.ok)setScreen('home');return res}}/>;
+ if(screen==='home')return <HomeScreen motion={motion} roomLoading={roomLoading} roomError={roomError} onRetry={autoJoinSharedRoom} onStart={beginSetup} onStats={()=>setScreen('stats')} onSettings={()=>setScreen('settings')} onTournament={()=>setScreen('tournament')} onRooms={()=>setScreen('rooms')} roomName={activeRoomName}/>;
+ if(screen==='rooms')return <MenuSubpage title="STANZE" kicker="GIOCATORI E STATISTICHE ISOLATI" motion={motion} onBack={()=>setScreen('home')}><RoomsPanel rooms={rooms} activeRoomId={roomId} activePlayersCount={players.length} activeStatsCount={matchHistory.length} multiRoomReady={multiRoomReady} busy={roomBusy||roomLoading} onSelect={selectRoom} onCreate={createRoom} onJoin={joinRoomByCode} onRename={renameRoomById} onRotateCode={rotateRoomCodeById} onLeave={leaveRoomById}/>{roomError&&<p className="room-error" role="alert">{roomError}</p>}</MenuSubpage>;
+ if(screen==='tournament')return <MenuSubpage title="TORNEO" kicker={activeRoomName?`ELIMINAZIONE DIRETTA · ${activeRoomName.toUpperCase()}`:"ELIMINAZIONE DIRETTA"} motion={motion} onBack={()=>setScreen('home')}><TournamentPanel key={focusedTournament||'default'} players={players} tournaments={tournaments} initialId={focusedTournament} onCreate={data=>{const id=createId(),t=createTournament({id,...data});setTournaments(old=>[t,...old]);return id}} onPlay={(t,m)=>{setFocusedTournament(t.id);startMatch(t.mode,[m.a,m.b],false,{tournamentId:t.id,matchId:m.id})}}/></MenuSubpage>;
+ if(screen==='setup')return <SetupScreen players={players} selectedPlayers={selectedPlayers} onToggle={togglePlayer} onStart={startMatch} onBack={()=>setScreen('home')} onGoSettings={()=>setScreen('settings')} roomName={activeRoomName} motion={motion}/>;
  if(screen==='stats'){
   const names=[...new Set([...players,...Object.keys(playerStats)])];
-  return <MenuSubpage title="STATISTICHE" kicker="GIOCATORI E STORICO" motion={motion} onBack={()=>setScreen('home')}><PlayerComparison history={matchHistory} names={names}/><div className="stats-player-list">{names.length?names.map(name=><PlayerStatCard key={name} name={name} stats={playerStats[name]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} onClick={()=>{setSelectedPlayer(name);setScreen('playerStats')}}/>):<p className="empty-players">Aggiungi giocatori in Impostazioni per iniziare.</p>}</div><section className="history-section"><div className="setup-section-title">STORICO PARTITE <span>{matchHistory.length} REGISTRATE</span></div>{matchHistory.length?<div className="history-list">{matchHistory.map(match=><MatchHistoryCard key={match.id} match={match} onClick={()=>{setSelectedMatch(match);setMatchDetailReturn('stats');setScreen('matchDetail')}}/>)}</div>:<p className="history-empty">Le partite completate appariranno qui.</p>}</section></MenuSubpage>
+  return <MenuSubpage title="STATISTICHE" kicker={activeRoomName?`GIOCATORI E STORICO · ${activeRoomName.toUpperCase()}`:"GIOCATORI E STORICO"} motion={motion} onBack={()=>setScreen('home')}><PlayerComparison history={matchHistory} names={names}/><div className="stats-player-list">{names.length?names.map(name=><PlayerStatCard key={name} name={name} stats={playerStats[name]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} onClick={()=>{setSelectedPlayer(name);setScreen('playerStats')}}/>):<p className="empty-players">Aggiungi giocatori in Impostazioni per iniziare.</p>}</div><section className="history-section"><div className="setup-section-title">STORICO PARTITE <span>{matchHistory.length} REGISTRATE</span></div>{matchHistory.length?<div className="history-list">{matchHistory.map(match=><MatchHistoryCard key={match.id} match={match} onClick={()=>{setSelectedMatch(match);setMatchDetailReturn('stats');setScreen('matchDetail')}}/>)}</div>:<p className="history-empty">Le partite completate appariranno qui.</p>}</section></MenuSubpage>
  }
  if(screen==='playerStats')return <PlayerAdvancedStats name={selectedPlayer} stats={playerStats[selectedPlayer]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} history={matchHistory} onBack={()=>setScreen('stats')} onMatchClick={match=>{setSelectedMatch(match);setMatchDetailReturn('playerStats');setScreen('matchDetail')}} motion={motion}/>;
  if(screen==='matchDetail'&&selectedMatch)return <MatchDetail match={selectedMatch} onBack={()=>setScreen(matchDetailReturn)} motion={motion}/>;
- if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker="GIOCATORI E PREFERENZE" motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer}/> <section className="settings-reset"><div className="setup-section-title">GESTIONE DATI</div>
-  <p>Elimina le statistiche di tutti i giocatori e lo storico delle partite della sala condivisa. I giocatori restano registrati.</p>
+ if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker={activeRoomName?`GIOCATORI E PREFERENZE · ${activeRoomName.toUpperCase()}`:"GIOCATORI E PREFERENZE"} motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer}/> <section className="settings-reset"><div className="setup-section-title">GESTIONE DATI</div>
+  <p>Elimina le statistiche e lo storico della stanza selezionata. I giocatori restano registrati.</p>
   <button type="button" className="abort-confirm" onClick={()=>{setResetMessage('');setShowResetConfirm(true)}}>Elimina statistiche e storico</button>
   {resetMessage&&!showResetConfirm&&<p role="status">{resetMessage}</p>}
  </section>
  {showResetConfirm&&<div className="abort-dialog-backdrop"><section className="abort-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-title" aria-describedby="reset-description">
-  <h2 id="reset-title">Eliminare tutti i dati?</h2><p id="reset-description">Le statistiche e lo storico di tutti i giocatori saranno cancellati dalla sala condivisa. Questa operazione è permanente.</p>
+  <h2 id="reset-title">Eliminare tutti i dati?</h2><p id="reset-description">Le statistiche e lo storico di tutti i giocatori di questa stanza saranno cancellati. Questa operazione è permanente.</p>
   {resetMessage&&<p role="alert">{resetMessage}</p>}
   <div className="abort-dialog-actions"><button type="button" className="abort-continue" disabled={resetBusy} onClick={()=>setShowResetConfirm(false)}>ANNULLA</button><button type="button" className="abort-confirm" disabled={resetBusy} onClick={resetAllStats}>{resetBusy?'ELIMINAZIONE…':'ELIMINA TUTTO'}</button></div>
  </section></div>}{roomError&&<p className="settings-save-error" role="alert">{roomError}</p>}<div className="settings-list settings-preferences">

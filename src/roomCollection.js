@@ -26,6 +26,7 @@ export function readRoomState(row) {
     selectedPlayers,
     activeMatch: row?.active_match || null,
     motion: prefs.motion ?? true,
+    pinHash: typeof prefs.pin_hash === 'string' && prefs.pin_hash ? prefs.pin_hash : null,
   };
 }
 
@@ -39,6 +40,7 @@ export function makeRoomStatePayload(snapshot, motion = true) {
       motion,
       tournaments: Array.isArray(snapshot?.tournaments) ? snapshot.tournaments : [],
       selected_players: Array.isArray(snapshot?.selectedPlayers) ? snapshot.selectedPlayers : [],
+      pin_hash: typeof snapshot?.pinHash === 'string' && snapshot.pinHash ? snapshot.pinHash : null,
     },
   };
 }

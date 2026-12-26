@@ -15,6 +15,7 @@ export default function RoomsPanel({
   onRename,
   onRotateCode,
   onLeave,
+  hideIntro = false,
 }) {
   const [newName, setNewName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -113,10 +114,12 @@ export default function RoomsPanel({
 
   return (
     <section className="rooms-panel">
-      <p className="rooms-intro">
-        Ogni stanza ha giocatori, statistiche, storico partite e tornei completamente separati.
-        Condividi il codice invito con il tuo gruppo per giocare senza mescolare i dati.
-      </p>
+      {!hideIntro && (
+        <p className="rooms-intro">
+          Ogni stanza ha giocatori, statistiche, storico partite e tornei completamente separati.
+          Condividi il codice invito con il tuo gruppo per giocare senza mescolare i dati.
+        </p>
+      )}
 
       {!multiRoomReady && (
         <div className="rooms-migration-note" role="status">

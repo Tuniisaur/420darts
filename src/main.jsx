@@ -8,6 +8,8 @@ import { announceScore, announceCallerTurn, readAudioSettings, installAudioGestu
 import TournamentPanel from './TournamentPanel.jsx';
 import RoomsPanel from './RoomsPanel.jsx';
 import { readRoomState, makeRoomStatePayload, roomStorageKey, upsertRoomSummary, isMissingRpcError } from './roomCollection.js';
+import { getCheckoutSuggestions } from './checkout.js';
+import { normalizePin, isValidPin, hashPin, verifyPin } from './pinGuard.js';
 import VictoryCelebration from './VictoryCelebration.jsx';
 import {createTournament,recordTournamentWinner,renameTournamentPlayer} from './tournament.js';
 import {Trophy} from 'lucide-react';
@@ -87,32 +89,75 @@ function GameBackdrop({motion=true}){
 function MenuButton({number,label,caption,icon,onClick,primary=false}){return <button className={'menu-button '+(primary?'menu-button-primary':'')} onClick={onClick}><span className="menu-button-number">{number}</span><span className="menu-button-icon">{icon}</span><span className="menu-button-copy"><b>{label}</b><small>{caption}</small></span><ArrowRight className="menu-button-arrow" size={18}/></button>}
 function HomeScreen({onStart,onStats,onSettings,onTournament,onRooms,roomName,motion,roomLoading,roomError,onRetry}){return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="menu-content"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><div className="menu-options"><MenuButton number="01" label="NUOVA PARTITA" caption="301 O 501 · DOPPIO OUT" icon={<Play size={17} fill="currentColor"/>} onClick={onStart} primary/><MenuButton number="02" label="STATISTICHE" caption="GIOCATORI E STORICO" icon={<BarChart3 size={17}/>} onClick={onStats}/><MenuButton number="03" label="TORNEO" caption="ELIMINAZIONE DIRETTA" icon={<Trophy size={17}/>} onClick={onTournament}/><MenuButton number="04" label="IMPOSTAZIONI" caption="GIOCATORI E PREFERENZE" icon={<Settings size={17}/>} onClick={onSettings}/><MenuButton number="05" label="STANZE" caption={roomName||"GESTISCI LE STANZE"} icon={<Crosshair size={17}/>} onClick={onRooms}/></div>{(roomLoading||roomError)&&<div className={'room-status '+(roomError?'room-status-error':'')} role="status"><span>{roomLoading?'SINCRONIZZAZIONE DELLA SALA…':roomError}</span>{roomError&&<button onClick={onRetry}>RIPROVA</button>}</div>}</section></main>}
 function RoomGateScreen({motion,busy,error,onCreate,onJoin}){
- return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="room-gate-shell"><div className="room-gate-head"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><p>Ogni gruppo ha la propria stanza privata con giocatori, statistiche e storico separati. Entra con il codice invito oppure crea una nuova stanza.</p></div><div className="room-gate-card"><RoomsPanel rooms={[]} activeRoomId={null} activePlayersCount={0} activeStatsCount={0} multiRoomReady={true} busy={busy} onSelect={()=>{}} onCreate={onCreate} onJoin={onJoin} onRename={async()=>({ok:false})} onLeave={async()=>({ok:false})}/>{error&&<p className="room-error" role="alert">{error}</p>}</div></section></main>;
+ return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="room-gate-shell"><div className="room-gate-head"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><p>Ogni gruppo ha la propria stanza privata con giocatori, statistiche e storico separati. Entra con il codice invito oppure crea una nuova stanza.</p></div><div className="room-gate-card"><RoomsPanel hideIntro rooms={[]} activeRoomId={null} activePlayersCount={0} activeStatsCount={0} multiRoomReady={true} busy={busy} onSelect={()=>{}} onCreate={onCreate} onJoin={onJoin} onRename={async()=>({ok:false})} onLeave={async()=>({ok:false})}/>{error&&<p className="room-error" role="alert">{error}</p>}</div></section></main>;
 }
 function MenuSubpage({title,kicker,onBack,children,motion}){return <main className="game-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><button className="page-back floating-back" onClick={onBack} aria-label="Torna alla home"><span className="page-back-icon"><ArrowLeft size={16}/></span><span>INDIETRO</span></button><section className="submenu-content"><div className="menu-eyebrow"><span/> {kicker}</div><h1 className="submenu-title">{title}<span className="title-dot">.</span></h1>{children}</section></main>}
 function AbortMatchDialog({onCancel,onConfirm}){return <div className="abort-dialog-backdrop" role="presentation"><section className="abort-dialog" role="alertdialog" aria-modal="true" aria-labelledby="abort-title" aria-describedby="abort-description"><div className="menu-eyebrow"><span/> PARTITA IN CORSO</div><h2 id="abort-title">Annullare la partita?</h2><p id="abort-description">I lanci e il punteggio di questa partita verranno scartati e non finiranno nello storico.</p><div className="abort-dialog-actions"><button className="abort-continue" onClick={onCancel}>CONTINUA PARTITA</button><button className="abort-confirm" onClick={onConfirm}>ANNULLA PARTITA</button></div></section></div>}
+function PinConfirmDialog({title,description,confirmLabel='CONFERMA',busy=false,error='',onCancel,onConfirm}){
+ const [pin,setPin]=useState('');
+ return <div className="abort-dialog-backdrop" role="presentation"><section className="abort-dialog" role="alertdialog" aria-modal="true" aria-labelledby="pin-dialog-title" aria-describedby="pin-dialog-desc">
+  <h2 id="pin-dialog-title">{title}</h2>
+  <p id="pin-dialog-desc">{description}</p>
+  <form onSubmit={e=>{e.preventDefault();onConfirm(pin)}}>
+   <input className="pin-input" type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="PIN (4-6 cifre)" aria-label="Inserisci PIN" value={pin} onChange={e=>setPin(normalizePin(e.target.value))} autoFocus/>
+   {error&&<p className="room-error" role="alert">{error}</p>}
+   <div className="abort-dialog-actions">
+    <button type="button" className="abort-continue" disabled={busy} onClick={onCancel}>ANNULLA</button>
+    <button type="submit" className="abort-confirm" disabled={busy||!isValidPin(pin)}>{busy?'VERIFICA…':confirmLabel}</button>
+   </div>
+  </form>
+ </section></div>;
+}
+function PinSettingsSection({hasPin,roomId,pinHash,onSavePinHash}){
+ const [currentPin,setCurrentPin]=useState(''),[newPin,setNewPin]=useState(''),[confirmPin,setConfirmPin]=useState('');
+ const [error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
+ async function savePin(event){
+  event.preventDefault();setError('');setStatus('');
+  if(!isValidPin(newPin)||newPin!==confirmPin){setError('Inserisci un PIN di 4-6 cifre identico nei due campi.');return}
+  setBusy(true);
+  try{
+   if(hasPin&&!(await verifyPin(roomId,currentPin,pinHash))){setError('PIN attuale non corretto.');return}
+   const nextHash=await hashPin(roomId,newPin);
+   onSavePinHash(nextHash);
+   setCurrentPin('');setNewPin('');setConfirmPin('');
+   setStatus(hasPin?'PIN aggiornato per questa stanza.':'PIN attivato per questa stanza.');
+  }catch(err){setError(err.message||'Impossibile salvare il PIN.')}
+  finally{setBusy(false)}
+ }
+ async function removePin(){
+  setError('');setStatus('');setBusy(true);
+  try{
+   if(!(await verifyPin(roomId,currentPin,pinHash))){setError('Inserisci il PIN attuale corretto per rimuoverlo.');return}
+   onSavePinHash(null);setCurrentPin('');setNewPin('');setConfirmPin('');
+   setStatus('Protezione PIN rimossa per questa stanza.');
+  }catch(err){setError(err.message||'Operazione non riuscita.')}
+  finally{setBusy(false)}
+ }
+ return <section className="pin-settings">
+  <div className="setup-section-title">PROTEZIONE PIN <span>{hasPin?'ATTIVA':'NON ATTIVA'}</span></div>
+  <p>{hasPin?'Il PIN è richiesto su tutti i dispositivi di questa stanza per eliminare giocatori, statistiche o storico.':'Imposta un PIN (4-6 cifre) per proteggere l’eliminazione di giocatori, statistiche e storico.'}</p>
+  <form className="pin-form" onSubmit={savePin}>
+   <div className="pin-fields">
+    {hasPin&&<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="PIN attuale" aria-label="PIN attuale" value={currentPin} onChange={e=>{setCurrentPin(normalizePin(e.target.value));setError('')}}/>}
+    <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder={hasPin?'Nuovo PIN':'PIN (4-6 cifre)'} aria-label="Nuovo PIN" value={newPin} onChange={e=>{setNewPin(normalizePin(e.target.value));setError('')}}/>
+    <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="Conferma PIN" aria-label="Conferma PIN" value={confirmPin} onChange={e=>{setConfirmPin(normalizePin(e.target.value));setError('')}}/>
+   </div>
+   <div className="pin-actions">
+    <button type="submit" className="board-view-button" disabled={busy||!isValidPin(newPin)||!isValidPin(confirmPin)||(hasPin&&!isValidPin(currentPin))}>{hasPin?'Aggiorna PIN':'Attiva PIN'}</button>
+    {hasPin&&<button type="button" className="room-icon-btn" disabled={busy||!isValidPin(currentPin)} onClick={removePin}>Rimuovi PIN</button>}
+   </div>
+   {status&&<p className="pin-status" role="status">{status}</p>}
+   {error&&<p className="room-error" role="alert">{error}</p>}
+  </form>
+ </section>;
+}
 function readPlayers(){try{const value=JSON.parse(localStorage.getItem('darts.players')||'["Giocatore 1"]');return Array.isArray(value)?value.filter(v=>typeof v==='string'&&v.trim()):['Giocatore 1']}catch{return ['Giocatore 1']}}
 function readStats(){try{return JSON.parse(localStorage.getItem('darts.playerStats')||'{}')}catch{return {}}}
 function readMatchHistory(){try{const history=JSON.parse(localStorage.getItem('darts.matchHistory')||'[]');return Array.isArray(history)?history:[]}catch{return []}}
 function getPlayerRoundScores(dartLog,player){const rounds=new Map();for(const dart of dartLog||[])if(dart.player===player){const key=dart.round??'legacy';rounds.set(key,[...(rounds.get(key)||[]),dart])}return [...rounds.values()].map(darts=>darts.some(dart=>dart.bust)?0:darts.reduce((sum,dart)=>sum+dart.score,0))}
-function getCheckoutSuggestions(remaining,dartsLeft){
- if(remaining<2||remaining>170||dartsLeft<1)return [];
- const setup=Array.from({length:20},(_,i)=>({value:i+1,label:`S${i+1}`,type:'single'}));
- for(let i=1;i<=20;i++)setup.push({value:i*2,label:`D${i}`,type:'double'},{value:i*3,label:`T${i}`,type:'triple'});
- setup.push({value:25,label:'25',type:'bull'},{value:50,label:'BULL',type:'bull'});
- const finishes=Array.from({length:20},(_,i)=>({value:(i+1)*2,label:`D${i+1}`}));finishes.push({value:50,label:'BULL'});
- const found=[];
- function search(prefix,left,slots){for(const finish of finishes)if(left===finish.value)found.push([...prefix,finish.label]);if(slots<=1)return;for(const dart of setup)if(dart.value<left)search([...prefix,dart.label],left-dart.value,slots-1)}
- search([],remaining,dartsLeft);
- const triples=route=>route.filter(dart=>dart[0]==='T').length;
- const values=route=>route.reduce((sum,dart)=>sum+(dart==='BULL'?50:dart==='25'?25:(dart[0]==='S'?1:dart[0]==='D'?2:3)*Number(dart.slice(1))),0);
- const unique=[...new Map(found.map(route=>[route.join('|'),route])).values()];
- unique.sort((a,b)=>a.length-b.length||triples(b)-triples(a)||values([b[0]])-values([a[0]]));
- return unique.slice(0,3);
-}
 function CheckoutSuggestions({remaining,dartsLeft}){const suggestions=useMemo(()=>getCheckoutSuggestions(remaining,dartsLeft),[remaining,dartsLeft]);if(remaining>170||remaining<2||dartsLeft<1)return null;return <section className="checkout-hints"><div className="checkout-hints-head"><span>CHIUSURE POSSIBILI</span><small>{dartsLeft} {dartsLeft===1?'FRECCETTA':'FRECCETTE'} RIMASTE</small></div>{suggestions.length?<div className="checkout-routes">{suggestions.map((route,i)=><div className={'checkout-route '+(i===0?'checkout-route-best':'')} key={route.join('-')}><span>{i===0?'CONSIGLIATA':'ALTERNATIVA'}</span><b>{route.join('  ·  ')}</b></div>)}</div>:<p className="no-checkout">Nessuna chiusura disponibile in {dartsLeft} {dartsLeft===1?'freccetta':'freccette'}.</p>}</section>}
 function SetupScreen({players,selectedPlayers,onToggle,onStart,onBack,onGoSettings,roomName,motion}){const [mode,setMode]=useState(301),[teamMode,setTeamMode]=useState(false),canStart=teamMode?selectedPlayers.length===4:selectedPlayers.length===2;return <MenuSubpage title="NUOVA PARTITA" kicker={roomName?`SCEGLI LE REGOLE · ${roomName.toUpperCase()}`:"SCEGLI LE REGOLE"} motion={motion} onBack={onBack}><div className="game-type-picker"><button className={!teamMode?'game-type-selected':''} onClick={()=>setTeamMode(false)}>1 VS 1</button><button className={teamMode?'game-type-selected':''} onClick={()=>setTeamMode(true)}>SQUADRE 2 VS 2</button></div><div className="mode-grid">{[301,501].map(value=><button key={value} className={'mode-card '+(mode===value?'mode-selected':'')} onClick={()=>setMode(value)}><span>{teamMode?'02 — SFIDA A SQUADRE':'01 — SFIDA 1 VS 1'}</span><strong>{value}</strong><small>DOPPIO OUT</small></button>)}</div><div className="setup-players"><div className="setup-section-title">GIOCATORI <span>{selectedPlayers.length} / {teamMode?4:2} SELEZIONATI</span></div><p className="team-setup-hint">{teamMode?'Scegli 4 giocatori: i primi due formeranno la Squadra 1, gli altri due la Squadra 2.':'Scegli 2 giocatori per la sfida uno contro uno.'}</p>{players.length?<div className="player-picker">{players.map(name=>{const selectedIndex=selectedPlayers.indexOf(name);return <button key={name} className={'player-chip '+(selectedIndex>=0?'player-chip-selected':'')} onClick={()=>onToggle(name,teamMode?4:2)}><span className="player-initial">{name.trim().charAt(0).toUpperCase()}</span><span>{name}</span><span className="player-check">{selectedIndex>=0?teamMode?selectedIndex<2?'S1':'S2':'✓':'+'}</span></button>})}</div>:<div className="setup-empty-room"><span>Nessun giocatore in questa stanza. Aggiungi i giocatori per iniziare.</span>{onGoSettings&&<button type="button" className="board-view-button" onClick={onGoSettings}>Aggiungi giocatori</button>}</div>}</div><button className="start-match" disabled={!canStart} onClick={()=>onStart(mode,selectedPlayers,teamMode)}><Play size={17} fill="currentColor"/> {teamMode?'INIZIA SFIDA 2 VS 2':'INIZIA SFIDA 1 VS 1'} · {mode} <ArrowRight size={17}/></button></MenuSubpage>}
-function PlayerSettings({players,onAdd,onRemove,onRename}){const [name,setName]=useState(''),[drafts,setDrafts]=useState({});useEffect(()=>setDrafts(Object.fromEntries(players.map(player=>[player,player]))),[players]);return <div className="player-settings"><form className="add-player-form" onSubmit={e=>{e.preventDefault();if(onAdd(name))setName('')}}><input aria-label="Nome giocatore" placeholder="Nome del giocatore" value={name} maxLength={24} onChange={e=>setName(e.target.value)}/><button type="submit" disabled={!name.trim()}>AGGIUNGI <span>+</span></button></form><div className="setup-section-title">GIOCATORI REGISTRATI <span>{players.length}</span></div>{players.length?<div className="settings-player-list">{players.map(player=><div className="settings-player" key={player}><span className="player-initial">{player.trim().charAt(0).toUpperCase()}</span><input aria-label={'Modifica '+player} value={drafts[player]??player} maxLength={24} onChange={e=>setDrafts(current=>({...current,[player]:e.target.value}))} onBlur={()=>{const next=(drafts[player]||'').trim();if(next&&next!==player)onRename(player,next);else setDrafts(current=>({...current,[player]:player}))}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><button aria-label={'Rimuovi '+player} onClick={()=>onRemove(player)}>×</button></div>)}</div>:<p className="empty-players">Aggiungi almeno un giocatore per iniziare una partita.</p>}</div>}
+function PlayerSettings({players,onAdd,onRemove,onRename,notice}){const [name,setName]=useState(''),[drafts,setDrafts]=useState({});useEffect(()=>setDrafts(Object.fromEntries(players.map(player=>[player,player]))),[players]);return <div className="player-settings"><form className="add-player-form" onSubmit={e=>{e.preventDefault();if(onAdd(name))setName('')}}><input aria-label="Nome giocatore" placeholder="Nome del giocatore" value={name} maxLength={24} onChange={e=>setName(e.target.value)}/><button type="submit" disabled={!name.trim()}>AGGIUNGI <span>+</span></button></form>{notice&&<p className="room-error" role="alert">{notice}</p>}<div className="setup-section-title">GIOCATORI REGISTRATI <span>{players.length}</span></div>{players.length?<div className="settings-player-list">{players.map(player=><div className="settings-player" key={player}><span className="player-initial">{player.trim().charAt(0).toUpperCase()}</span><input aria-label={'Modifica '+player} value={drafts[player]??player} maxLength={24} onChange={e=>setDrafts(current=>({...current,[player]:e.target.value}))} onBlur={()=>{const next=(drafts[player]||'').trim();if(next&&next!==player)onRename(player,next);else setDrafts(current=>({...current,[player]:player}))}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><button aria-label={'Rimuovi '+player} onClick={()=>onRemove(player)}>×</button></div>)}</div>:<p className="empty-players">Aggiungi almeno un giocatore per iniziare una partita.</p>}</div>}
 function PlayerStatCard({name,stats,onClick}){const average=stats.darts?((stats.scored/stats.darts)*3).toFixed(1):'—';return <button className="stats-player-card" onClick={onClick}><div className="stats-player-heading"><span className="player-initial">{name.trim().charAt(0).toUpperCase()}</span><strong>{name}</strong><span className="player-detail-link">VEDI DETTAGLI <ArrowRight size={13}/></span></div><div className="stats-values"><div><b>{stats.games}</b><span>PARTITE</span></div><div><b>{stats.wins}</b><span>VITTORIE</span></div><div><b>{average}</b><span>MEDIA / 3 DARDI</span></div><div><b>{stats.bestCheckout||'—'}</b><span>MIGLIOR CHECKOUT</span></div></div></button>}
 function MatchHistoryCard({match,onClick,player}){const result=match.results?.[player],isWinner=player&&(match.winners?.includes(player)||match.winner===player);return <button type="button" className="history-card history-card-button" onClick={onClick}><div className="history-main"><div className="history-result"><strong>{player?(isWinner?'VITTORIA':'PARTITA'):(match.winnerTeam||match.winner)}</strong><span>{player&&result?`${result.points} PUNTI · ${result.darts} LANCI`:player?'APRI DETTAGLI':match.winnerTeam?'SQUADRA VINCITRICE':'VINCITORE'}</span></div><div className="history-meta"><b>{match.teamMode?'SQUADRE · ':''}{match.mode} · DOPPIO OUT</b><span>{new Date(match.date).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})}</span></div><div className="history-checkout"><b>{player&&!isWinner?'—':match.checkout}</b><span>CHECKOUT</span></div></div><div className="history-players">GIOCATORI: {(match.players||[]).join(' · ')} <i/> {match.throws} LANCI <ArrowRight size={14}/></div></button>}
 function MatchDetail({match,onBack,motion}){
@@ -152,9 +197,19 @@ function App(){
  const [cloudReady,setCloudReady]=useState(false);
  const skipCloudWrite=useRef(false);
  const saveTimerRef=useRef(null);
+ const retryTimerRef=useRef(null);
+ const latestSaveRef=useRef(null);
+ const dirtySaveRef=useRef(false);
+ const [conflictBackup,setConflictBackup]=useState(null);
+ const [playerNotice,setPlayerNotice]=useState('');
+ const [pinHash,setPinHash]=useState(null);
+ const [pendingRemovePlayer,setPendingRemovePlayer]=useState(null);
+ const [pinDialogError,setPinDialogError]=useState('');
+ const [resetPinInput,setResetPinInput]=useState('');
  const roomRevision=useRef(0);
  const activeRoom=rooms.find(r=>r.id===roomId)||null;
  const activeRoomName=activeRoom?.room_name||'';
+ const isRoomCreator=activeRoom?.is_creator!==false;
  const [selectedPlayers,setSelectedPlayers]=useState(()=>readPlayers());
  const [motion,setMotion]=useState(true);
  const [audioSettings,setAudioSettings]=useState(readAudioSettings);
@@ -206,11 +261,12 @@ function App(){
 
  const cancelPendingSave=useCallback(()=>{
   if(saveTimerRef.current){clearTimeout(saveTimerRef.current);saveTimerRef.current=null}
+  if(retryTimerRef.current){clearTimeout(retryTimerRef.current);retryTimerRef.current=null}
  },[]);
  const applyRoomSnapshot=useCallback(state=>{
   setPlayers(state.players||[]);setSelectedPlayers(state.selectedPlayers||[]);
   setPlayerStats(state.stats||{});setMatchHistory(state.history||[]);setTournaments(state.tournaments||[]);
-  setMotion(state.motion??true);setSelectedPlayer('');setSelectedMatch(null);setFocusedTournament(null);
+  setMotion(state.motion??true);setPinHash(state.pinHash||null);setSelectedPlayer('');setSelectedMatch(null);setFocusedTournament(null);
   const active=state.activeMatch;
   setTournamentLink(active?.tournamentLink||null);
   setMatchMode(active?.mode||301);setTeamMode(!!active?.teamMode);setMatchTeams(active?.teams||[]);
@@ -281,7 +337,7 @@ function App(){
   return()=>{supabase.removeChannel(channel)};
  },[roomId,cloudReady,acceptCloudRow]);
  const activeMatch=useMemo(()=>matchPlayers.length?{tournamentLink,mode:matchMode,teamMode,teams:matchTeams,players:matchPlayers,scores:playerScores,activeIndex,turn,darts,throws:matchThrows,message,won}:null,[matchPlayers,matchMode,teamMode,matchTeams,playerScores,activeIndex,turn,darts,matchThrows,message,won,tournamentLink]);
- const snapshot=useMemo(()=>({players,stats:playerStats,history:matchHistory,tournaments,selectedPlayers,activeMatch}),[players,playerStats,matchHistory,tournaments,selectedPlayers,activeMatch]);
+ const snapshot=useMemo(()=>({players,stats:playerStats,history:matchHistory,tournaments,selectedPlayers,activeMatch,pinHash}),[players,playerStats,matchHistory,tournaments,selectedPlayers,activeMatch,pinHash]);
  const roomPayload=useMemo(()=>cloudReady?makeRoomStatePayload(snapshot,motion):null,[cloudReady,snapshot,motion]);
  useEffect(()=>{
   if(!roomId||!roomPayload)return;
@@ -295,21 +351,60 @@ function App(){
   if(!roomId)return;
   setRooms(prev=>prev.map(r=>r.id===roomId?{...r,players_count:players.length,matches_count:matchHistory.length}:r));
  },[roomId,players.length,matchHistory.length]);
+ const persistCloudPayload=useCallback(async(targetRoomId,payload)=>{
+  if(!targetRoomId||!payload||!supabase||resetInProgress.current)return false;
+  dirtySaveRef.current=false;
+  const {data,error}=await supabase.rpc('save_darts_room_state',{p_room_id:targetRoomId,p_expected_revision:roomRevision.current,p_state:payload});
+  if(error){
+   dirtySaveRef.current=true;
+   setRoomError('Salvataggio non riuscito: '+error.message+' (nuovo tentativo tra poco)');
+   if(!retryTimerRef.current){
+    retryTimerRef.current=setTimeout(()=>{retryTimerRef.current=null;if(dirtySaveRef.current&&latestSaveRef.current)persistCloudPayload(latestSaveRef.current.roomId,latestSaveRef.current.payload)},3000);
+   }
+   return false;
+  }
+  if(data.saved){
+   roomRevision.current=Math.max(roomRevision.current,Number(data.row.revision));
+   setConflictBackup(null);setRoomError('');
+   return true;
+  }
+  setConflictBackup({roomId:targetRoomId,payload});
+  roomRevision.current=Number(data.row.revision||0);skipCloudWrite.current=true;acceptCloudRow(data.row);
+  setRoomError('La stanza è stata aggiornata da un altro dispositivo. Puoi ripristinare le tue modifiche locali se necessario.');
+  return false;
+ },[acceptCloudRow]);
+ const restoreConflictBackup=useCallback(async()=>{
+  if(!conflictBackup||conflictBackup.roomId!==roomId)return;
+  const backup=conflictBackup;
+  setConflictBackup(null);
+  const ok=await persistCloudPayload(backup.roomId,backup.payload);
+  if(ok){skipCloudWrite.current=true;applyRoomSnapshot(readRoomState(backup.payload))}
+ },[conflictBackup,roomId,persistCloudPayload,applyRoomSnapshot]);
  useEffect(()=>{
   if(!roomId||!cloudReady||!supabase||!roomPayload)return;
-  if(skipCloudWrite.current){skipCloudWrite.current=false;return}
+  latestSaveRef.current={roomId,payload:roomPayload};
+  if(skipCloudWrite.current){skipCloudWrite.current=false;dirtySaveRef.current=false;return}
+  dirtySaveRef.current=true;
   cancelPendingSave();
-  saveTimerRef.current=setTimeout(async()=>{
+  const delay=won?0:350;
+  saveTimerRef.current=setTimeout(()=>{
    saveTimerRef.current=null;
-   if(resetInProgress.current)return;
-   const {data,error}=await supabase.rpc('save_darts_room_state',{p_room_id:roomId,p_expected_revision:roomRevision.current,p_state:roomPayload});
-   if(error){setRoomError('Salvataggio non riuscito: '+error.message);return}
-   if(data.saved){roomRevision.current=Math.max(roomRevision.current,Number(data.row.revision));return}
-   roomRevision.current=Number(data.row.revision||0);skipCloudWrite.current=true;acceptCloudRow(data.row);
-   setRoomError('La stanza è stata aggiornata da un altro dispositivo. Controlla i dati e ripeti la modifica se necessario.');
-  },350);
+   persistCloudPayload(roomId,roomPayload);
+  },delay);
   return cancelPendingSave;
- },[roomId,cloudReady,roomPayload,acceptCloudRow,cancelPendingSave]);
+ },[roomId,cloudReady,roomPayload,won,persistCloudPayload,cancelPendingSave]);
+ useEffect(()=>{
+  const flushOnExit=()=>{
+   if(dirtySaveRef.current&&latestSaveRef.current){
+    cancelPendingSave();
+    persistCloudPayload(latestSaveRef.current.roomId,latestSaveRef.current.payload);
+   }
+  };
+  const onVisibility=()=>{if(document.visibilityState==='hidden')flushOnExit()};
+  window.addEventListener('pagehide',flushOnExit);
+  document.addEventListener('visibilitychange',onVisibility);
+  return()=>{window.removeEventListener('pagehide',flushOnExit);document.removeEventListener('visibilitychange',onVisibility)};
+ },[cancelPendingSave,persistCloudPayload]);
  async function selectRoom(id){
   if(!id||id===roomId||roomBusy)return;
   setRoomBusy(true);setRoomError('');
@@ -405,30 +500,78 @@ function App(){
  }
  async function resetAllStats(){
   if(!supabase||!roomId||!cloudReady){setResetMessage('Connessione al database non attiva. Riprova dopo la sincronizzazione.');return}
+  if(!isRoomCreator){setResetMessage('Solo chi ha creato la stanza può eliminare statistiche e storico.');return}
+  if(pinHash){
+   const ok=await verifyPin(roomId,resetPinInput,pinHash);
+   if(!ok){setResetMessage('PIN non corretto.');return}
+  }
   if(resetInProgress.current)return;
   resetInProgress.current=true;setResetBusy(true);setResetMessage('');
   try{
-   const {data,error}=await supabase.rpc('save_darts_room_state',{
-    p_room_id:roomId,p_expected_revision:roomRevision.current,
-    p_state:makeRoomStatePayload({...snapshot,stats:{},history:[]},motion)
-   });
+   let rpcRes=await supabase.rpc('reset_darts_room_stats',{p_room_id:roomId,p_expected_revision:roomRevision.current});
+   if(rpcRes.error&&isMissingRpcError(rpcRes.error)){
+    rpcRes=await supabase.rpc('save_darts_room_state',{
+     p_room_id:roomId,p_expected_revision:roomRevision.current,
+     p_state:makeRoomStatePayload({...snapshot,stats:{},history:[]},motion)
+    });
+   }
+   const {data,error}=rpcRes;
    if(error)throw error;
    if(!data?.saved)throw new Error('I dati della sala sono cambiati. Attendi la sincronizzazione e riprova.');
    roomRevision.current=Number(data.row.revision);
    skipCloudWrite.current=true;
    setPlayerStats({});setMatchHistory([]);setSelectedMatch(null);
    try{localStorage.setItem(roomStorageKey(roomId,'playerStats'),'{}');localStorage.setItem(roomStorageKey(roomId,'matchHistory'),'[]')}catch{}
-   setShowResetConfirm(false);setResetMessage('Statistiche e storico eliminati per questa stanza.');
+   setShowResetConfirm(false);setResetPinInput('');setResetMessage('Statistiche e storico eliminati per questa stanza.');
   }catch(error){setResetMessage(error.message||'Eliminazione non riuscita. Riprova.')}
   finally{resetInProgress.current=false;setResetBusy(false)}
  }
- function addPlayer(value){const name=value.trim();if(!name||players.some(player=>player.toLowerCase()===name.toLowerCase()))return false;const next=[...players,name];setPlayers(next);return true}
- function removePlayer(name){
+ function addPlayer(value){const name=value.trim();if(!name||players.some(player=>player.toLowerCase()===name.toLowerCase()))return false;setPlayerNotice('');const next=[...players,name];setPlayers(next);return true}
+ function commitRemovePlayer(name){
+  setPlayerNotice('');
   setPlayers(current=>current.filter(player=>player!==name));
   setSelectedPlayers(current=>current.filter(player=>player!==name));
   return true;
  }
- function renamePlayer(oldName,value){const name=value.trim();if(!name||name===oldName||players.some(player=>player!==oldName&&player.toLowerCase()===name.toLowerCase()))return;setTournaments(previous=>previous.map(t=>renameTournamentPlayer(t,oldName,name)));const next=players.map(player=>player===oldName?name:player);setPlayers(next);setSelectedPlayers(current=>current.map(player=>player===oldName?name:player));if(playerStats[oldName]){const nextStats={...playerStats,[name]:playerStats[oldName]};delete nextStats[oldName];setPlayerStats(nextStats)}const renamedHistory=matchHistory.map(match=>{if(!match.players?.includes(oldName))return match;const results={...match.results};if(results[oldName]){results[name]=results[oldName];delete results[oldName]}return {...match,players:match.players.map(player=>player===oldName?name:player),winner:match.winner===oldName?name:match.winner,winners:match.winners?.map(player=>player===oldName?name:player),teams:match.teams?.map(team=>({...team,players:team.players.map(player=>player===oldName?name:player)})),results,dartLog:match.dartLog?.map(dart=>dart.player===oldName?{...dart,player:name}:dart)}});setMatchHistory(renamedHistory)}
+ function removePlayer(name){
+  if(matchPlayers.includes(name)){
+   setPlayerNotice(`Impossibile rimuovere "${name}" mentre è in corso una partita. Annulla o termina prima la partita.`);
+   return false;
+  }
+  if(pinHash){
+   setPinDialogError('');
+   setPendingRemovePlayer(name);
+   return false;
+  }
+  return commitRemovePlayer(name);
+ }
+ async function confirmRemovePlayerWithPin(pin){
+  if(!pendingRemovePlayer)return;
+  const ok=await verifyPin(roomId,pin,pinHash);
+  if(!ok){setPinDialogError('PIN non corretto.');return}
+  const target=pendingRemovePlayer;
+  setPendingRemovePlayer(null);setPinDialogError('');
+  commitRemovePlayer(target);
+ }
+ function renamePlayer(oldName,value){
+  const name=value.trim();
+  if(!name||name===oldName||players.some(player=>player!==oldName&&player.toLowerCase()===name.toLowerCase()))return;
+  setPlayerNotice('');
+  setTournaments(previous=>previous.map(t=>renameTournamentPlayer(t,oldName,name)));
+  const next=players.map(player=>player===oldName?name:player);
+  setPlayers(next);
+  setSelectedPlayers(current=>current.map(player=>player===oldName?name:player));
+  if(matchPlayers.includes(oldName)){
+   setMatchPlayers(current=>current.map(player=>player===oldName?name:player));
+   setMatchTeams(current=>current.map(team=>({...team,players:team.players.map(player=>player===oldName?name:player)})));
+   setPlayerScores(current=>{if(!(oldName in current))return current;const updated={...current,[name]:current[oldName]};delete updated[oldName];return updated});
+   setMatchThrows(current=>current.map(dart=>dart.player===oldName?{...dart,player:name}:dart));
+   setLastTurn(current=>current&&current.player===oldName?{...current,player:name}:current);
+  }
+  if(playerStats[oldName]){const nextStats={...playerStats,[name]:playerStats[oldName]};delete nextStats[oldName];setPlayerStats(nextStats)}
+  const renamedHistory=matchHistory.map(match=>{if(!match.players?.includes(oldName))return match;const results={...match.results};if(results[oldName]){results[name]=results[oldName];delete results[oldName]}return {...match,players:match.players.map(player=>player===oldName?name:player),winner:match.winner===oldName?name:match.winner,winners:match.winners?.map(player=>player===oldName?name:player),teams:match.teams?.map(team=>({...team,players:team.players.map(player=>player===oldName?name:player)})),results,dartLog:match.dartLog?.map(dart=>dart.player===oldName?{...dart,player:name}:dart)}});
+  setMatchHistory(renamedHistory);
+ }
  function finishMatch(winner,checkout,history,winningPlayers=[winner]){
   setPlayerStats(previous=>{const next={...previous};for(const player of matchPlayers){const throws=history.filter(item=>item.player===player),groups=new Map();for(const item of throws)groups.set(item.round,[...(groups.get(item.round)||[]),item]);const scored=[...groups.values()].reduce((sum,group)=>sum+(group.some(item=>item.bust)?0:group.reduce((subtotal,item)=>subtotal+item.score,0)),0),old=next[player]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0};next[player]={games:old.games+1,wins:old.wins+(winningPlayers.includes(player)?1:0),scored:old.scored+scored,darts:old.darts+throws.length,bestCheckout:player===winner?Math.max(old.bestCheckout,checkout):old.bestCheckout}}return next});
   const results=Object.fromEntries(matchPlayers.map(player=>{const darts=history.filter(item=>item.player===player),points=getPlayerRoundScores(history,player).reduce((sum,value)=>sum+value,0);return [player,{points,darts:darts.length}]}));
@@ -461,15 +604,19 @@ function App(){
  }
  if(screen==='playerStats')return <PlayerAdvancedStats name={selectedPlayer} stats={playerStats[selectedPlayer]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} history={matchHistory} onBack={()=>setScreen('stats')} onMatchClick={match=>{setSelectedMatch(match);setMatchDetailReturn('playerStats');setScreen('matchDetail')}} motion={motion}/>;
  if(screen==='matchDetail'&&selectedMatch)return <MatchDetail match={selectedMatch} onBack={()=>setScreen(matchDetailReturn)} motion={motion}/>;
- if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker={activeRoomName?`GIOCATORI E PREFERENZE · ${activeRoomName.toUpperCase()}`:"GIOCATORI E PREFERENZE"} motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer}/> <section className="settings-reset"><div className="setup-section-title">GESTIONE DATI</div>
-  <p>Elimina le statistiche e lo storico della stanza selezionata. I giocatori restano registrati.</p>
-  <button type="button" className="abort-confirm" onClick={()=>{setResetMessage('');setShowResetConfirm(true)}}>Elimina statistiche e storico</button>
+ if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker={activeRoomName?`GIOCATORI E PREFERENZE · ${activeRoomName.toUpperCase()}`:"GIOCATORI E PREFERENZE"} motion={motion} onBack={()=>setScreen('home')}><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer} notice={playerNotice}/>
+ <PinSettingsSection hasPin={!!pinHash} roomId={roomId} pinHash={pinHash} onSavePinHash={setPinHash}/>
+ <section className="settings-reset"><div className="setup-section-title">GESTIONE DATI</div>
+  <p>{isRoomCreator?'Elimina le statistiche e lo storico della stanza selezionata. I giocatori restano registrati.':'Solo chi ha creato la stanza può eliminare statistiche e storico.'}</p>
+  <button type="button" className="abort-confirm" disabled={!isRoomCreator} onClick={()=>{setResetMessage('');setResetPinInput('');setShowResetConfirm(true)}}>Elimina statistiche e storico</button>
   {resetMessage&&!showResetConfirm&&<p role="status">{resetMessage}</p>}
  </section>
+ {pendingRemovePlayer&&<PinConfirmDialog title={`Rimuovere "${pendingRemovePlayer}"?`} description="Inserisci il PIN della stanza per confermare la rimozione del giocatore." confirmLabel="RIMUOVI" error={pinDialogError} onCancel={()=>{setPendingRemovePlayer(null);setPinDialogError('')}} onConfirm={confirmRemovePlayerWithPin}/>}
  {showResetConfirm&&<div className="abort-dialog-backdrop"><section className="abort-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-title" aria-describedby="reset-description">
   <h2 id="reset-title">Eliminare tutti i dati?</h2><p id="reset-description">Le statistiche e lo storico di tutti i giocatori di questa stanza saranno cancellati. Questa operazione è permanente.</p>
+  {pinHash&&<input className="pin-input" type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="PIN della stanza" aria-label="Inserisci PIN per confermare" value={resetPinInput} onChange={e=>{setResetPinInput(normalizePin(e.target.value));setResetMessage('')}} autoFocus/>}
   {resetMessage&&<p role="alert">{resetMessage}</p>}
-  <div className="abort-dialog-actions"><button type="button" className="abort-continue" disabled={resetBusy} onClick={()=>setShowResetConfirm(false)}>ANNULLA</button><button type="button" className="abort-confirm" disabled={resetBusy} onClick={resetAllStats}>{resetBusy?'ELIMINAZIONE…':'ELIMINA TUTTO'}</button></div>
+  <div className="abort-dialog-actions"><button type="button" className="abort-continue" disabled={resetBusy} onClick={()=>{setShowResetConfirm(false);setResetPinInput('')}}>ANNULLA</button><button type="button" className="abort-confirm" disabled={resetBusy||(!!pinHash&&!isValidPin(resetPinInput))} onClick={resetAllStats}>{resetBusy?'ELIMINAZIONE…':'ELIMINA TUTTO'}</button></div>
  </section></div>}{roomError&&<p className="settings-save-error" role="alert">{roomError}</p>}<div className="settings-list settings-preferences">
  <button className="setting-row" role="switch" aria-checked={audioSettings.voice} onClick={()=>{if(!audioSettings.voice)testVoice(audioSettings.style).then(ok=>setAudioStatus(ok?'Voce attivata.':'Audio vocale bloccato. Usa Prova voce.'));setAudioSettings(s=>({...s,voice:!s.voice}))}}><span><b>Annunciatore vocale</b><small>Legge i punti di ogni lancio nella lingua selezionata</small></span><span className={'switch '+(audioSettings.voice?'switch-on':'')}><i/></span></button>
  <div className="audio-tests">
@@ -499,7 +646,7 @@ function App(){
  const currentTournament=tournamentLink?tournaments.find(t=>t.id===tournamentLink.tournamentId):null;
  const championWin=!!currentTournament&&currentTournament.rounds.at(-1)?.[0]?.id===tournamentLink?.matchId;
  const victoryName=teamMode?(matchTeams[activeTeamIndex]?.name||activePlayer):activePlayer;
- return <main className="app game-page">{won&&!celebrationDismissed&&<VictoryCelebration champion={championWin} name={victoryName} subtitle={championWin?currentTournament.name:teamMode?(matchTeams[activeTeamIndex]?.players||[]).join(' · '):null} checkout={matchThrows.at(-1)?.remainingBefore} mode={matchMode} onClose={closeCelebration} onContinue={nextTurn}/ >}{roomError&&<div className="game-sync-error" role="alert">{roomError}</div>}{showAbortConfirm&&<AbortMatchDialog onCancel={()=>setShowAbortConfirm(false)} onConfirm={abortMatch}/>}<LiveScorebar entries={liveEntries} turn={turn} onBack={requestExitMatch}/><section className="intro"><div><div className="eyebrow"><Crosshair size={13}/> &nbsp; SEGNA IL TUO LANCIO</div><h1>La tua partita<span>.</span></h1><p>Tocca il bersaglio per posizionare ogni freccetta.</p></div><div className="match-no">{teamMode?"SQUADRE 2 VS 2 · ":""}{matchMode} <b>·</b> TURNO {turn}</div></section><div className="main-grid"><BoardPanel tournamentLink={tournamentLink} lastTurn={lastTurn} darts={darts} onHit={hit} activePlayer={activePlayer} liveScore={liveScore} turn={turn} won={won} turnBust={turnBust} onUndo={undo} onNext={nextTurn}/><section className="score-panel"><div className="player-row"><div className="avatar">{activePlayer.trim().charAt(0).toUpperCase()}</div><div className="player-info"><b>{activePlayer}</b><small>{teamMode?`${activeTeam?.name} · GIOCATORE ${activeTeam?.players.indexOf(activePlayer)+1} · ${matchMode} DOPPIO OUT`:matchPlayers.length>1?`${activeIndex+1} / ${matchPlayers.length} · ${matchMode} DOPPIO OUT`:`${matchMode} · DOPPIO OUT`}</small></div><span className="turn-pill">TURNO {turn}</span></div><div className="score-block"><div className="score-label">{teamMode?`${activeTeam?.name} · PUNTI RIMANENTI`:"PUNTI RIMANENTI"}</div><div className="score-number">{turnBust?score:Math.max(0,score-total)}</div><div className={'score-message '+(won?'success':'')}>{won?<Sparkles size={13}/>:null}{message}</div></div><CheckoutSuggestions remaining={score-total} dartsLeft={3-darts.length}/><div className="divider"/><div className="throws-header"><span>FRECCETTE <b>{darts.length} / 3</b></span><span>QUESTO TURNO</span></div><div className="throws-grid">{[0,1,2].map(i=>{const dart=darts[i];return <div className={'throw-card '+(dart?'throw-filled':'')} key={i}><span className="throw-index">0{i+1}</span>{dart?<><strong>{dart.score}</strong><small>{dart.label.startsWith('TRIPLO')?'TRIPLO':dart.label.startsWith('DOPPIO')?'DOPPIO':dart.label}</small></>:<span className="throw-empty">—</span>}</div>})}</div><div className="turn-total"><span>Totale turno</span><strong>{total}<small> / 180</small></strong></div><button type="button" className="miss-btn" onClick={()=>hit(missResult())} disabled={won||turnBust||darts.length>=3}>FUORI BERSAGLIO · 0</button><div className="actions"><button className="undo-btn" onClick={undo} disabled={!darts.length||won}><Undo2 size={16}/> Annulla</button><button className="next-btn" onClick={nextTurn} disabled={darts.length<3&&!won&&!turnBust}>{won?(tournamentLink?'Torna al torneo':'Nuova partita'):<>Prossimo turno <span>→</span></>}</button></div>{won&&celebrationDismissed&&<button type="button" className="board-view-button victory-replay" onClick={()=>setCelebrationDismissed(false)}>Rivedi celebrazione</button>}<div className="rule-note">{matchMode} PUNTI <i/> SINGOLO IN <i/> DOPPIO OUT</div></section></div></main>
+ return <main className="app game-page">{won&&!celebrationDismissed&&<VictoryCelebration champion={championWin} name={victoryName} subtitle={championWin?currentTournament.name:teamMode?(matchTeams[activeTeamIndex]?.players||[]).join(' · '):null} checkout={matchThrows.at(-1)?.remainingBefore} mode={matchMode} onClose={closeCelebration} onContinue={nextTurn}/ >}{roomError&&<div className="game-sync-error" role="alert"><span>{roomError}</span>{conflictBackup&&conflictBackup.roomId===roomId&&<button type="button" className="board-view-button" onClick={restoreConflictBackup}>Ripristina le mie modifiche</button>}</div>}{showAbortConfirm&&<AbortMatchDialog onCancel={()=>setShowAbortConfirm(false)} onConfirm={abortMatch}/>}<LiveScorebar entries={liveEntries} turn={turn} onBack={requestExitMatch}/><section className="intro"><div><div className="eyebrow"><Crosshair size={13}/> &nbsp; SEGNA IL TUO LANCIO</div><h1>La tua partita<span>.</span></h1><p>Tocca il bersaglio per posizionare ogni freccetta.</p></div><div className="match-no">{teamMode?"SQUADRE 2 VS 2 · ":""}{matchMode} <b>·</b> TURNO {turn}</div></section><div className="main-grid"><BoardPanel tournamentLink={tournamentLink} lastTurn={lastTurn} darts={darts} onHit={hit} activePlayer={activePlayer} liveScore={liveScore} turn={turn} won={won} turnBust={turnBust} onUndo={undo} onNext={nextTurn}/><section className="score-panel"><div className="player-row"><div className="avatar">{activePlayer.trim().charAt(0).toUpperCase()}</div><div className="player-info"><b>{activePlayer}</b><small>{teamMode?`${activeTeam?.name} · GIOCATORE ${activeTeam?.players.indexOf(activePlayer)+1} · ${matchMode} DOPPIO OUT`:matchPlayers.length>1?`${activeIndex+1} / ${matchPlayers.length} · ${matchMode} DOPPIO OUT`:`${matchMode} · DOPPIO OUT`}</small></div><span className="turn-pill">TURNO {turn}</span></div><div className="score-block"><div className="score-label">{teamMode?`${activeTeam?.name} · PUNTI RIMANENTI`:"PUNTI RIMANENTI"}</div><div className="score-number">{turnBust?score:Math.max(0,score-total)}</div><div className={'score-message '+(won?'success':'')}>{won?<Sparkles size={13}/>:null}{message}</div></div><CheckoutSuggestions remaining={score-total} dartsLeft={3-darts.length}/><div className="divider"/><div className="throws-header"><span>FRECCETTE <b>{darts.length} / 3</b></span><span>QUESTO TURNO</span></div><div className="throws-grid">{[0,1,2].map(i=>{const dart=darts[i];return <div className={'throw-card '+(dart?'throw-filled':'')} key={i}><span className="throw-index">0{i+1}</span>{dart?<><strong>{dart.score}</strong><small>{dart.label.startsWith('TRIPLO')?'TRIPLO':dart.label.startsWith('DOPPIO')?'DOPPIO':dart.label}</small></>:<span className="throw-empty">—</span>}</div>})}</div><div className="turn-total"><span>Totale turno</span><strong>{total}<small> / 180</small></strong></div><button type="button" className="miss-btn" onClick={()=>hit(missResult())} disabled={won||turnBust||darts.length>=3}>FUORI BERSAGLIO · 0</button><div className="actions"><button className="undo-btn" onClick={undo} disabled={!darts.length||won}><Undo2 size={16}/> Annulla</button><button className="next-btn" onClick={nextTurn} disabled={darts.length<3&&!won&&!turnBust}>{won?(tournamentLink?'Torna al torneo':'Nuova partita'):<>Prossimo turno <span>→</span></>}</button></div>{won&&celebrationDismissed&&<button type="button" className="board-view-button victory-replay" onClick={()=>setCelebrationDismissed(false)}>Rivedi celebrazione</button>}<div className="rule-note">{matchMode} PUNTI <i/> SINGOLO IN <i/> DOPPIO OUT</div></section></div></main>
 }createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 
 

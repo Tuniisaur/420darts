@@ -88,9 +88,14 @@ export function PlayerComparison({history,names}) {
  if(names.length<2)return null;
  const a=names.includes(left)?left:names[0],candidate=names.includes(right)?right:names.find(n=>n!==a),b=candidate===a?names.find(n=>n!==a):candidate;
  const am=metrics(a),bm=metrics(b);
- return <section className="advanced-panel comparison-panel"><div className="setup-section-title">CONFRONTO GIOCATORI <span>STORICO</span></div>
- <div className="comparison-selects"><label>Giocatore 1<select value={a} onChange={e=>{setLeft(e.target.value);if(e.target.value===b)setRight(a)}}>{names.map(n=><option key={n}>{n}</option>)}</select></label><label>Giocatore 2<select value={b} onChange={e=>{setRight(e.target.value);if(e.target.value===a)setLeft(b)}}>{names.map(n=><option key={n}>{n}</option>)}</select></label></div>
- <div className="comparison-legend"><span>{a}</span><span>{b}</span></div>
- {am.map((m,i)=><div className="comparison-metric" key={m.label}><b>{m.label}</b><div className="comparison-bars">{[m,bm[i]].map((v,j)=><div key={j}><i><span style={{width:(v.value===null?0:Math.min(100,v.value/v.max*100))+'%'}}/></i><small>{v.value===null?'—':(v.unit?Math.round(v.value):v.value.toFixed(1))+(v.unit||'')}</small></div>)}</div></div>)}
+ const format=value=>value.value===null?'—':(value.unit?Math.round(value.value):value.value.toFixed(1))+(value.unit||'');
+ return <section className="stats-comparison-panel" aria-label="Confronto diretto fra giocatori">
+  <div className="stats-comparison-head"><div><div className="setup-section-title">CONFRONTO GIOCATORI <span>TESTA A TESTA</span></div><p>Scegli due profili per confrontare i loro risultati.</p></div><div className="stats-compare-players"><label><small>GIOCATORE 1</small><select value={a} onChange={e=>{setLeft(e.target.value);if(e.target.value===b)setRight(a)}}>{names.map(n=><option key={n}>{n}</option>)}</select></label><label><small>GIOCATORE 2</small><select value={b} onChange={e=>{setRight(e.target.value);if(e.target.value===a)setLeft(b)}}>{names.map(n=><option key={n}>{n}</option>)}</select></label></div></div>
+  <div className="stats-compare-legend" aria-label="Legenda giocatori"><span><i aria-hidden="true"/>{a}</span><span><i aria-hidden="true"/>{b}</span></div>
+  <div className="stats-comparison-grid">{am.map((m,i)=>{const other=bm[i],leader=m.value===null||other.value===null?'DATI INSUFFICIENTI':m.value===other.value?'PARI':`AVANTI · ${m.value>other.value?a:b}`;return <article className="stats-compare-metric" key={m.label}>
+   <div className="stats-compare-metric-head"><span>{m.label}</span><small>{leader}</small></div>
+   <div className="stats-compare-values">{[m,other].map((value,j)=><b key={j} className={j?'is-second':''}>{format(value)}</b>)}</div>
+   <div className="stats-compare-bars" aria-hidden="true">{[m,other].map((value,j)=><i key={j} className={j?'is-second':''}><span style={{width:(value.value===null?0:Math.min(100,value.value/value.max*100))+'%'}}/></i>)}</div>
+  </article>})}</div>
  </section>;
 }

@@ -1,6 +1,6 @@
 import React,{useEffect,useRef} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowRight,Trophy,X} from 'lucide-react';
+import {ArrowRight,RotateCcw,Trophy,X} from 'lucide-react';
 import './victory.css';
 
 const colors=['#d4fc78','#f6d47c','#f4f4e9','#76c5a5'];
@@ -13,16 +13,17 @@ const confetti=Array.from({length:64},(_,i)=>({
  color:colors[i%colors.length]
 }));
 
-export default function VictoryCelebration({champion,name,subtitle,checkout,mode,onClose,onContinue}){
- const closeRef=useRef(null),continueRef=useRef(null);
+export default function VictoryCelebration({champion,name,subtitle,checkout,mode,onClose,onContinue,onRematch}){
+ const closeRef=useRef(null),continueRef=useRef(null),rematchRef=useRef(null);
  useEffect(()=>{
   const previous=document.activeElement;
-  continueRef.current?.focus();
+  rematchRef.current?.focus();
   function handle(event){
    if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();onClose();return}
    if(event.key==='Tab'){
     event.preventDefault();
-    (document.activeElement===continueRef.current?closeRef:continueRef).current?.focus();
+    const focusable=[closeRef.current,continueRef.current,rematchRef.current].filter(Boolean),current=focusable.indexOf(document.activeElement),next=(current+(event.shiftKey?-1:1)+focusable.length)%focusable.length;
+    focusable[next]?.focus();
    }
   }
   window.addEventListener('keydown',handle,true);
@@ -37,7 +38,8 @@ export default function VictoryCelebration({champion,name,subtitle,checkout,mode
    <h2 id="victory-title">{name}</h2>
    {subtitle&&<p>{subtitle}</p>}
    <div className="victory-details"><span>{mode} · DOPPIO OUT</span>{checkout>0&&<span>CHECKOUT {checkout}</span>}</div>
-   <button ref={continueRef} type="button" className="victory-continue" onClick={onContinue}>{champion?'Torna al torneo':'Continua'} <ArrowRight size={18}/></button>
+   <button ref={continueRef} type="button" className="victory-summary" onClick={onContinue}>VEDI RIEPILOGO <ArrowRight size={16}/></button>
+   <button ref={rematchRef} type="button" className="victory-continue" onClick={onRematch}><RotateCcw size={15}/> RIVINCITA</button>
   </section>
  </div>,document.body);
 }

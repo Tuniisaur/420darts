@@ -1,20 +1,25 @@
-.victory-overlay{position:fixed;inset:0;z-index:20000;display:grid;place-items:center;overflow:hidden;padding:20px;background:radial-gradient(ellipse at 50% 35%,#26321fef,#080b09f7 70%);isolation:isolate}
+.victory-overlay{position:fixed;inset:0;z-index:20000;display:grid;place-items:center;overflow:hidden;padding:20px;background:linear-gradient(90deg,#06090aeb,#06090ac7 58%,#06090adb),linear-gradient(0deg,#070909d9,transparent 23%,transparent 78%,#070909aa),url('/dartboard-reference.png') 72% 52%/min(108vw,1100px) auto no-repeat,#080b0b;color:#f4f3ed;isolation:isolate}
 .victory-confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
 .victory-confetti i{position:absolute;top:-18px;left:var(--left);width:7px;height:13px;border-radius:2px;background:var(--color);opacity:0;animation:victory-fall var(--duration) var(--delay) ease-in both}
-.victory-dialog{position:relative;width:min(460px,100%);display:flex;flex-direction:column;align-items:center;text-align:center;padding:36px 22px 24px;border:1px solid #d4fc7860;border-radius:18px;background:linear-gradient(155deg,#20271ced,#101510f5);box-shadow:0 20px 85px #0009,0 0 55px #b5ed3824;animation:victory-appear .45s ease-out both}
+.victory-dialog{position:relative;width:min(460px,100%);display:flex;flex-direction:column;align-items:center;text-align:center;padding:36px 22px 24px;border:1px solid #d4fc7875;border-radius:0;background:linear-gradient(110deg,#141816f2,#111413ed);box-shadow:0 20px 85px #0009;backdrop-filter:blur(8px);animation:victory-appear .45s ease-out both}
 .victory-champion{border-color:#f6d47c88;box-shadow:0 20px 85px #0009,0 0 65px #e6bd4b36}
-.victory-close{position:absolute;right:12px;top:12px;width:40px;height:40px;display:grid;place-items:center;border:1px solid #ffffff30;background:#ffffff0b;border-radius:50%;color:#e4e9da;cursor:pointer}
-.victory-emblem{display:grid;place-items:center;width:92px;height:92px;border:1px solid #d4fc7870;border-radius:50%;color:#d4fc78;background:#d4fc7814;box-shadow:0 0 35px #d4fc7833;animation:victory-glow 1.4s ease-in-out 2}
+.victory-close{position:absolute;right:12px;top:12px;width:40px;height:40px;display:grid;place-items:center;border:1px solid #ffffff30;background:#ffffff0b;border-radius:0;color:#e4e9da;cursor:pointer;transition:border-color .18s,background .18s}
+.victory-close:hover{border-color:#d4fc78;background:#d4fc7814}
+.victory-emblem{display:grid;place-items:center;width:76px;height:76px;border:1px solid #d4fc7870;border-radius:50%;color:#d4fc78;background:#d4fc7814;box-shadow:0 0 26px #d4fc7824;animation:victory-glow 1.4s ease-in-out 2}
 .victory-champion .victory-emblem{color:#f6d47c;border-color:#f6d47c80;background:#f6d47c15}
-.victory-kicker{margin-top:22px;color:#d4fc78;font:600 11px 'DM Mono',monospace;letter-spacing:2px}
+.victory-kicker{margin-top:22px;color:#d4fc78;font:600 9px 'DM Mono',monospace;letter-spacing:2px}
 .victory-champion .victory-kicker{color:#f6d47c}
 .victory-dialog h2{margin:8px 0;color:#f5f4ed;font-size:clamp(35px,8vw,60px);line-height:1.04;overflow-wrap:anywhere;max-width:100%}
 .victory-dialog p{color:#bdc6b5;margin:4px 0}
 .victory-details{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:18px 0 22px}
-.victory-details span{padding:7px 10px;border:1px solid #ffffff28;border-radius:6px;color:#d1d8c8;font:10px 'DM Mono',monospace;letter-spacing:.5px}
-.victory-continue{width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:8px;background:#d4fc78;color:#12170c;font-weight:700;cursor:pointer}
+.victory-details span{padding:7px 10px;border:1px solid #ffffff28;border-radius:0;color:#d1d8c8;font:9px 'DM Mono',monospace;letter-spacing:.7px}
+.victory-continue{width:100%;min-height:48px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid #d4fc78;background:#d4fc78;color:#12170c;font:700 10px 'DM Mono',monospace;letter-spacing:1px;cursor:pointer;transition:background .18s,border-color .18s,transform .18s}
+.victory-continue:hover{background:#e2ff9d;border-color:#e2ff9d;transform:translateY(-1px)}
+.victory-summary{width:100%;min-height:42px;margin-top:8px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid #ffffff30;background:#ffffff08;color:#d4d9cf;font:600 9px 'DM Mono',monospace;letter-spacing:1px;cursor:pointer;transition:background .18s,border-color .18s,color .18s}
+.victory-summary:hover{border-color:#d4fc7880;background:#d4fc7814;color:#d4fc78}
 .victory-overlay button:focus-visible{outline:2px solid #fff;outline-offset:3px}
 @keyframes victory-fall{0%{opacity:0;transform:translate(0,-5vh) rotate(0)}8%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(var(--drift),110vh) rotate(var(--rotation))}}
 @keyframes victory-appear{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes victory-glow{50%{transform:scale(1.06);box-shadow:0 0 50px #d4fc7855}}
 @media(prefers-reduced-motion:reduce){.victory-confetti{display:none}.victory-dialog,.victory-emblem{animation:none}}
+@media(max-width:520px){.victory-overlay{background-position:center,center,68% center;background-size:auto,auto,auto 100%}.victory-dialog{padding:32px 18px 20px}}

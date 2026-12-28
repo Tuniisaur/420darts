@@ -43,3 +43,14 @@ export function renameTournamentPlayer(tournament,oldName,name){
  const rename=value=>value===oldName?name:value;
  return {...tournament,players:tournament.players.map(rename),rounds:tournament.rounds.map(round=>round.map(m=>({...m,a:rename(m.a),b:rename(m.b),winner:rename(m.winner)})))};
 }
+
+export function updateTournament(tournament,{name,players,random=Math.random}){
+ const nextName=(name??tournament.name).trim()||'Torneo';
+ const nextPlayers=players??tournament.players;
+ if(nextPlayers.length<2||new Set(nextPlayers).size!==nextPlayers.length)throw new Error('Servono almeno due giocatori diversi.');
+ const prevSet=new Set(tournament.players);
+ const playersChanged=nextPlayers.length!==prevSet.size||nextPlayers.some(player=>!prevSet.has(player));
+ if(!playersChanged)return {...tournament,name:nextName};
+ const rebuilt=createTournament({id:tournament.id,name:nextName,mode:tournament.mode,players:nextPlayers,random});
+ return {...rebuilt,createdAt:tournament.createdAt||rebuilt.createdAt};
+}

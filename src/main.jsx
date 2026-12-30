@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowLeft, ArrowRight, BarChart3, Crosshair, Play, RotateCcw, Settings, Sparkles, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, Camera, Crosshair, Play, RotateCcw, Settings, Sparkles, Undo2 } from 'lucide-react';
 import { supabase } from './supabase.js';
 import { NUMBERS, missResult, evaluateThrow, offBoardPoint } from './boardScoring.js';
 import { loadCallerPack, importCallerPack, removeCallerPack } from './dartsCaller.js';
@@ -16,11 +16,14 @@ import {Trophy} from 'lucide-react';
 import './style.css';
 import './menu.css';
 import { PlayerInsights, PlayerComparison } from './StatsInsights.jsx';
+import LeaderboardPanel from './LeaderboardPanel.jsx';
+import CameraReader from './CameraReader.jsx';
 
 const BoardScene = React.lazy(() => import('./BoardScene.jsx'));
 function createId(){return globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}-${Math.random().toString(36).slice(2,10)}`}
 function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTurn,total,liveScore,turn,won,turnBust,message,onHit,onUndo,onNext,onBack,tournamentLink,celebrationDismissed,onReplayCelebration}){
  const [zoomTarget,setZoomTarget]=useState('');
+ const [cameraOpen,setCameraOpen]=useState(false);
  const [replay,setReplay]=useState(null),[frame,setFrame]=useState(0);
  const replaySource=darts.length?{darts,player:activePlayer,turn}:lastTurn;
  const dartsLeft=Math.max(0,3-darts.length);
@@ -73,6 +76,7 @@ function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTur
   <footer className="match-dock">
    {checkouts.length>0&&<div className="match-checkouts" role="status" aria-live="polite"><span className="match-checkouts-label">CHIUSURA CONSIGLIATA</span><div className="match-checkouts-routes">{checkouts.map((route,i)=><span key={route.join('-')} className={'match-checkout-pill '+(i===0?'is-best':'')}>{route.join(' · ')}</span>)}</div></div>}
    <div className="match-control-row"><div className="match-tools">
+    <button type="button" className="board-view-button camera-open-button" onClick={()=>setCameraOpen(true)} disabled={!!replay||won||turnBust||darts.length>=3}><Camera size={15}/> Camera</button>
     <label><span>Zoom</span><select aria-label="Zoom mirato" value={zoomTarget} onChange={e=>setZoomTarget(e.target.value)}>
      <option value="">Intero bersaglio</option><option value="bull">Bull</option>
      {NUMBERS.map(n=><optgroup key={n} label={'Settore '+n}><option value={'D:'+n}>Doppio {n}</option><option value={'T:'+n}>Triplo {n}</option></optgroup>)}
@@ -84,6 +88,7 @@ function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTur
     <button type="button" className="next-btn" onClick={onNext} disabled={!!replay||(darts.length<3&&!won&&!turnBust)}>{won?'Vedi riepilogo':'Prossimo turno'} <ArrowRight size={16}/></button>
    </div></div>
   </footer>
+  {cameraOpen&&<CameraReader onHit={onHit} remainingDarts={3-darts.length} onClose={()=>setCameraOpen(false)}/>}
  </section>;
 }
 function LiveScorebar({entries,turn,onBack}){
@@ -653,6 +658,7 @@ function App(){
     {statsTab==='players'?<section className="stats-tab-panel" aria-label="Statistiche giocatori">
      <header className="stats-panel-heading"><div><span>PROFILI</span><h2>Statistiche giocatori</h2><p>Apri un profilo per vedere andamento e partite recenti.</p></div><b>{names.length.toString().padStart(2,'0')} GIOCATORI</b></header>
      <PlayerComparison history={matchHistory} names={names}/>
+     <LeaderboardPanel history={matchHistory} names={names}/>
      <div className="stats-player-grid">{names.length?names.map(name=><PlayerStatCard key={name} name={name} stats={playerStats[name]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} onClick={()=>{setSelectedPlayer(name);setStatsTab('players');setScreen('playerStats')}}/>):<p className="empty-players">Aggiungi giocatori in Impostazioni per iniziare.</p>}</div>
     </section>:<section className="stats-tab-panel" aria-label="Storico partite">
      <header className="stats-panel-heading"><div><span>ARCHIVIO</span><h2>Storico partite</h2><p>Apri una partita per consultare il riepilogo completo.</p></div><b>{matchHistory.length.toString().padStart(2,'0')} PARTITE</b></header>

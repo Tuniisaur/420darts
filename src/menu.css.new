@@ -1,0 +1,4 @@
+
+.match-checkouts-bottom{display:flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #d4fc7838;border-radius:6px;background:linear-gradient(90deg,#d4fc7814,#141813d9);font:6px DM Mono,monospace;letter-spacing:1px;color:#cfd4c8;min-height:28px}
+.match-checkouts-bottom .match-checkouts-label{font:6px DM Mono,monospace;letter-spacing:1px;color:#d4fc78;white-space:nowrap}
+.match-checkouts-bottom .match-checkout-pill{padding:2px 5px;font-size:5px;background:#ffffff0d;border:1px solid #ffffff1c;border-radius:4px;white-space:nowrap}

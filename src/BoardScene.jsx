@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useLoader, useThree, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { scoreBoardPoint, missResult, offBoardPoint, NUMBERS } from './boardScoring.js';
@@ -67,8 +67,13 @@ function BackgroundThrows({motion}){
  });
  return <>{[0,1,2].map(index=><group key={index} ref={node=>{roots.current[index]=node}}><Dart d={{point:{x:0,y:0,z:0}}} index={index} replay={false} orientation={[0,0,-1]}/></group>)}</>;
 }
+function BackgroundDartFrameDriver(){
+ const invalidate=useThree(state=>state.invalidate);
+ useEffect(()=>{invalidate();const timer=window.setInterval(invalidate,1000/30);return()=>window.clearInterval(timer)},[invalidate]);
+ return null;
+}
 export function BackgroundDartLayer({motion=true}){
- return <Canvas className="menu-dart-layer" orthographic dpr={[1,1.5]} camera={{position:[0,0,100],near:.1,far:200}} gl={{alpha:true,antialias:true}}><BackgroundDartCamera/><ambientLight intensity={1.8}/><directionalLight position={[-180,230,150]} intensity={2.2}/><pointLight position={[240,-100,100]} intensity={.8} color="#e7c894"/><BackgroundThrows motion={motion}/></Canvas>;
+ return <Canvas className="menu-dart-layer" frameloop="demand" orthographic dpr={1} camera={{position:[0,0,100],near:.1,far:200}} gl={{alpha:true,antialias:false,powerPreference:'low-power'}}><BackgroundDartCamera/><ambientLight intensity={1.8}/><directionalLight position={[-180,230,150]} intensity={2.2}/><pointLight position={[240,-100,100]} intensity={.8} color="#e7c894"/>{motion&&<BackgroundDartFrameDriver/>}<BackgroundThrows motion={motion}/></Canvas>;
 }
 function Board({darts,onHit,replay}) {
  const image=useLoader(THREE.TextureLoader,'/dartboard-reference.png');

@@ -98,16 +98,11 @@ function LiveScorebar({entries,turn,onBack}){
 }
 function GameBackdrop({motion=true}){
  const canvasRef=useRef(null);
- useEffect(()=>{const canvas=canvasRef.current,ctx=canvas.getContext('2d'),image=new Image();let frame=0,raf=0,start=performance.now(),w=0,h=0,dpr=1;
-  image.src='/dartboard-reference.png';
-  const resize=()=>{dpr=Math.min(window.devicePixelRatio||1,1.5);w=window.innerWidth;h=window.innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0)};
-  const render=now=>{frame++;ctx.clearRect(0,0,w,h);ctx.fillStyle='#080b0b';ctx.fillRect(0,0,w,h);
-   if(image.complete&&image.naturalWidth){const t=motion?(now-start)/1000:0,zoom=motion?1+.018*Math.sin(t*.23):1,diameter=Math.min(h*.94,w*1.08)*zoom,cx=w*(w<650?.76:.72),cy=h*.52;ctx.save();ctx.globalAlpha=.8;ctx.filter=`blur(${Math.max(2,w*.0025)}px) brightness(.46) saturate(.8)`;ctx.drawImage(image,cx-diameter/2,cy-diameter/2,diameter,diameter);ctx.restore();
-   }
-   raf=requestAnimationFrame(render)
-  };
-  resize();window.addEventListener('resize',resize);raf=requestAnimationFrame(render);return()=>{cancelAnimationFrame(raf);window.removeEventListener('resize',resize)}
- },[motion]);
+ useEffect(()=>{const canvas=canvasRef.current,ctx=canvas.getContext('2d',{alpha:false}),image=new Image();let w=0,h=0,dpr=1;
+  const render=()=>{ctx.clearRect(0,0,w,h);ctx.fillStyle='#080b0b';ctx.fillRect(0,0,w,h);if(image.complete&&image.naturalWidth){const diameter=Math.min(h*.94,w*1.08),cx=w*(w<650?.76:.72),cy=h*.52;ctx.save();ctx.globalAlpha=.8;ctx.filter=`blur(${Math.min(2.5,Math.max(1.5,w*.0013))}px) brightness(.46) saturate(.8)`;ctx.drawImage(image,cx-diameter/2,cy-diameter/2,diameter,diameter);ctx.restore()}};
+  const resize=()=>{dpr=Math.min(window.devicePixelRatio||1,1);w=window.innerWidth;h=window.innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0);render()};
+  image.onload=render;image.src='/dartboard-reference.png';resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize)
+ },[]);
  return <><canvas className="menu-video" ref={canvasRef} aria-hidden="true"/><React.Suspense fallback={null}><BackgroundDartLayer motion={motion}/></React.Suspense></>;
 }
 function MenuButton({number,label,caption,icon,onClick,primary=false}){return <button className={'menu-button '+(primary?'menu-button-primary':'')} onClick={onClick}><span className="menu-button-number">{number}</span><span className="menu-button-icon">{icon}</span><span className="menu-button-copy"><b>{label}</b><small>{caption}</small></span><ArrowRight className="menu-button-arrow" size={18}/></button>}

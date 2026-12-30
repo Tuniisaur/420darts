@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, RotateCcw, ScanLine, X } from 'lucide-react';
+import { Camera, Check, RotateCcw, X } from 'lucide-react';
 import { scoreBoardPoint } from './boardScoring.js';
 import './camera-reader.css';
 
@@ -23,8 +23,8 @@ function imageFromUrl(url) {
   });
 }
 
-// Finds the long, narrow changed region between two stable camera frames.
-async function findChangedDartTip(beforeUrl, afterUrl, center) {
+// Looks for a stable, elongated changed region in the fixed camera frame.
+async function findChangedDartTip(beforeUrl, afterUrl, calibration) {
   const [before, after] = await Promise.all([imageFromUrl(beforeUrl), imageFromUrl(afterUrl)]);
   const width = 480, height = Math.round(width * after.naturalHeight / after.naturalWidth);
   const canvas = document.createElement('canvas');
@@ -36,10 +36,11 @@ async function findChangedDartTip(beforeUrl, afterUrl, center) {
   const b = context.getImageData(0, 0, width, height).data;
   const mask = new Uint8Array(width * height);
   for (let i = 0, p = 0; i < mask.length; i++, p += 4) {
-    const delta = Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]);
-    if (delta > 105) mask[i] = 1;
+    if (Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]) > 105) mask[i] = 1;
   }
   const visited = new Uint8Array(mask.length), candidates = [];
+  const centerX = calibration.center.x * width, centerY = calibration.center.y * height;
+  const boardRadius = Math.hypot((calibration.edge.x - calibration.center.x) * width, (calibration.edge.y - calibration.center.y) * height);
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start] || visited[start]) continue;
     const stack = [start], xs = [], ys = [];
@@ -62,14 +63,18 @@ async function findChangedDartTip(beforeUrl, afterUrl, center) {
       const dx = xs[i] - meanX, dy = ys[i] - meanY;
       xx += dx * dx; yy += dy * dy; xy += dx * dy;
     }
-    const angle = 0.5 * Math.atan2(2 * xy, xx - yy), ux = Math.cos(angle), uy = Math.sin(angle);
-    const projections = xs.map((x, i) => (x - meanX) * ux + (ys[i] - meanY) * uy);
-    const min = Math.min(...projections), max = Math.max(...projections), length = max - min;
+    const direction = 0.5 * Math.atan2(2 * xy, xx - yy), ux = Math.cos(direction), uy = Math.sin(direction);
+    let min = Infinity, max = -Infinity, minX = 0, minY = 0, maxX = 0, maxY = 0;
+    for (let i = 0; i < xs.length; i++) {
+      const projection = (xs[i] - meanX) * ux + (ys[i] - meanY) * uy;
+      if (projection < min) { min = projection; minX = xs[i]; minY = ys[i]; }
+      if (projection > max) { max = projection; maxX = xs[i]; maxY = ys[i]; }
+    }
+    const length = max - min;
     if (length < 16 || length / Math.max(1, Math.sqrt(xs.length)) < 1.35) continue;
-    const centerX = center.x * width, centerY = center.y * height;
-    const ends = [{ x: meanX + ux * min, y: meanY + uy * min }, { x: meanX + ux * max, y: meanY + uy * max }];
-    const tip = ends.sort((left, right) => Math.hypot(left.x - centerX, left.y - centerY) - Math.hypot(right.x - centerX, right.y - centerY))[0];
-    candidates.push({ x: tip.x / width, y: tip.y / height, length, area: xs.length });
+    const tip = Math.hypot(minX - centerX, minY - centerY) < Math.hypot(maxX - centerX, maxY - centerY) ? { x: minX, y: minY } : { x: maxX, y: maxY };
+    if (Math.hypot(tip.x - centerX, tip.y - centerY) > boardRadius * 1.12) continue;
+    candidates.push({ x: tip.x / width, y: tip.y / height, length });
   }
   candidates.sort((left, right) => right.length - left.length);
   return candidates[0] || null;
@@ -82,6 +87,7 @@ export default function CameraReader({ onHit, remainingDarts, onClose }) {
   const streamRef = useRef(null);
   const referenceRef = useRef('');
   const [error, setError] = useState('');
+  const [cameraReady, setCameraReady] = useState(false);
   const [photo, setPhoto] = useState('');
   const [points, setPoints] = useState([]);
   const [calibration, setCalibration] = useState(null);
@@ -96,27 +102,23 @@ export default function CameraReader({ onHit, remainingDarts, onClose }) {
     }
     setError('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      streamRef.current = stream;
-      if (videoRef.current) videoRef.current.srcObject = stream;
-    } catch {
-      setError('Fotocamera non disponibile. Consenti l’accesso e riprova.');
-    }
+      if (!streamRef.current) streamRef.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      if (videoRef.current) videoRef.current.srcObject = streamRef.current;
+    } catch { setCameraReady(false); setError('Fotocamera non disponibile. Consenti l’accesso e riprova.'); }
   }, []);
 
   useEffect(() => {
-    startCamera();
-    return () => streamRef.current?.getTracks().forEach(track => track.stop());
-  }, [startCamera]);
+    if (stage === 'camera' || stage === 'waiting') startCamera();
+  }, [stage, startCamera]);
+  useEffect(() => () => streamRef.current?.getTracks().forEach(track => track.stop()), []);
 
   function snapshot() {
     const video = videoRef.current;
     if (!video?.videoWidth) return '';
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0);
-    streamRef.current?.getTracks().forEach(track => track.stop());
-    streamRef.current = null;
+    canvas.width = Math.min(640, video.videoWidth);
+    canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/jpeg', 0.92);
   }
 
@@ -126,19 +128,28 @@ export default function CameraReader({ onHit, remainingDarts, onClose }) {
     setPhoto(captured); setPoints([]); setStage('center');
   }
 
-  async function captureAndDetect() {
-    const captured = snapshot();
-    if (!captured) return;
-    setPhoto(captured); setDetectedPoint(null); setResult(null); setStage('analyzing');
-    try {
-      const found = await findChangedDartTip(referenceRef.current, captured, calibration.center);
-      if (found) {
-        setDetectedPoint(found);
-        setResult(scoreAt(found, calibration));
-        setStage('review');
-      } else setStage('manual');
-    } catch { setStage('manual'); }
-  }
+  useEffect(() => {
+    if (stage !== 'waiting' || !calibration || !referenceRef.current) return undefined;
+    let active = true, stablePoint = null, stableFrames = 0, timer;
+    async function scan() {
+      if (!active) return;
+      const captured = snapshot();
+      if (!captured) { timer = setTimeout(scan, 500); return; }
+      try {
+        const found = await findChangedDartTip(referenceRef.current, captured, calibration);
+        if (!active) return;
+        if (found && stablePoint && Math.hypot((found.x - stablePoint.x) * 480, (found.y - stablePoint.y) * 480) < 14) stableFrames++;
+        else { stablePoint = found; stableFrames = found ? 1 : 0; }
+        if (found && stableFrames >= 3) {
+          setPhoto(captured); setDetectedPoint(found); setResult(scoreAt(found, calibration)); setStage('review');
+          return;
+        }
+      } catch { /* Skip a transient or unreadable frame. */ }
+      timer = setTimeout(scan, 650);
+    }
+    timer = setTimeout(scan, 650);
+    return () => { active = false; clearTimeout(timer); };
+  }, [calibration, stage]);
 
   function markerStyle(point) {
     const image = imageRef.current, view = viewRef.current;
@@ -151,9 +162,9 @@ export default function CameraReader({ onHit, remainingDarts, onClose }) {
   function pointFromClick(event) {
     const rect = event.currentTarget.getBoundingClientRect(), image = imageRef.current;
     const scale = Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-    const drawnWidth = image.naturalWidth * scale, drawnHeight = image.naturalHeight * scale;
-    const x = (event.clientX - rect.left - (rect.width - drawnWidth) / 2) / drawnWidth;
-    const y = (event.clientY - rect.top - (rect.height - drawnHeight) / 2) / drawnHeight;
+    const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+    const x = (event.clientX - rect.left - (rect.width - width) / 2) / width;
+    const y = (event.clientY - rect.top - (rect.height - height) / 2) / height;
     return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x, y };
   }
 
@@ -173,7 +184,12 @@ export default function CameraReader({ onHit, remainingDarts, onClose }) {
   function useEmptyReference() {
     referenceRef.current = photo;
     setPhoto(''); setPoints([]); setStage('waiting');
-    startCamera();
+  }
+
+  function requestManualFrame() {
+    const captured = snapshot();
+    if (!captured) return;
+    setPhoto(captured); setDetectedPoint(null); setResult(null); setStage('manual');
   }
 
   function confirmResult() {
@@ -182,32 +198,27 @@ export default function CameraReader({ onHit, remainingDarts, onClose }) {
     referenceRef.current = photo;
     if (remainingDarts <= 1) { onClose(); return; }
     setPhoto(''); setPoints([]); setResult(null); setDetectedPoint(null); setStage('waiting');
-    startCamera();
   }
-
-  function retake() { setPhoto(''); setDetectedPoint(null); setResult(null); setStage('waiting'); startCamera(); }
 
   const instruction = stage === 'center' ? 'Tocca il centro del bull' : stage === 'radius' ? 'Tocca il bordo esterno del doppio' : stage === 'twenty' ? 'Tocca il centro del settore 20' : 'Tocca la punta della freccetta';
   const imageMarkers = stage === 'review' && detectedPoint ? [detectedPoint] : points;
   return <div className="camera-reader-backdrop" role="dialog" aria-modal="true" aria-label="Lettura freccette con fotocamera">
     <section className="camera-reader">
-      <header><div><span>LETTURA CON FOTOCAMERA</span><h2>{stage === 'camera' ? 'Inquadra la tavola vuota' : stage === 'waiting' ? 'Pronto per il lancio' : stage === 'analyzing' ? 'Analisi della foto…' : stage === 'emptyReady' ? 'Calibrazione completata' : stage === 'review' ? result?.label : instruction}</h2></div><button type="button" className="camera-reader-close" onClick={onClose} aria-label="Chiudi"><X size={20}/></button></header>
+      <header><div><span>LETTURA CON FOTOCAMERA</span><h2>{stage === 'camera' ? 'Inquadra la tavola vuota' : stage === 'waiting' ? 'Rilevamento automatico attivo' : stage === 'emptyReady' ? 'Calibrazione completata' : stage === 'review' ? result?.label : instruction}</h2></div><button type="button" className="camera-reader-close" onClick={onClose} aria-label="Chiudi"><X size={20}/></button></header>
       <div className="camera-reader-view" ref={viewRef}>
-        {photo ? <button type="button" className="camera-photo-target" onClick={handlePhotoClick} disabled={!['center','radius','twenty','manual'].includes(stage)} aria-label={instruction}><img ref={imageRef} src={photo} alt="Foto del bersaglio"/>{imageMarkers.map((point,index)=><i key={index} style={markerStyle(point)}>{stage === 'review' ? '✓' : index + 1}</i>)}</button> : <video ref={videoRef} autoPlay muted playsInline/>}
-        {stage === 'analyzing' && <div className="camera-reader-analyzing"><ScanLine size={22}/> Rilevamento in corso</div>}
+        {photo ? <button type="button" className="camera-photo-target" onClick={handlePhotoClick} disabled={!['center','radius','twenty','manual'].includes(stage)} aria-label={instruction}><img ref={imageRef} src={photo} alt="Foto del bersaglio"/>{imageMarkers.map((point,index)=><i key={index} style={markerStyle(point)}>{stage === 'review' ? '✓' : index + 1}</i>)}</button> : <><video ref={videoRef} autoPlay muted playsInline onLoadedData={()=>setCameraReady(true)}/><div className={'camera-live-status '+(cameraReady?'is-ready':'')}>{cameraReady?<><i/> Camera accesa · rilevo nuovi lanci</>:'Avvio fotocamera…'}</div></>}
       </div>
       {error&&<p className="camera-reader-error" role="alert">{error}</p>}
-      <p className="camera-reader-hint">{stage === 'camera' ? 'Fissa il telefono e fotografa la tavola senza freccette. Mantieni la stessa inquadratura per tutta la partita.' : stage === 'emptyReady' ? 'La calibrazione e la foto vuota sono pronte. Avvia il confronto prima di lanciare.' : stage === 'waiting' ? 'Dopo ogni lancio, lascia la tavola ferma e scatta una foto: il sistema cercherà la nuova freccetta.' : stage === 'analyzing' ? 'Confronto con la foto precedente per isolare il nuovo lancio.' : stage === 'review' ? `Punteggio proposto: ${result?.label} (${result?.score}). Confermalo oppure correggi la punta sulla foto.` : stage === 'manual' ? 'Non ho trovato una freccetta con sufficiente sicurezza. Tocca manualmente la punta per correggere.' : instruction}</p>
+      <p className="camera-reader-hint">{stage === 'camera' ? 'Fissa il telefono e fotografa una volta la tavola vuota. Dopo la calibrazione la camera resta accesa e controlla i lanci in continuo.' : stage === 'emptyReady' ? 'Calibrazione completata. Avvia il monitoraggio automatico prima di lanciare.' : stage === 'waiting' ? 'Lascia la tavola ferma dopo il lancio: la camera cerca continuamente una nuova freccetta.' : stage === 'review' ? `Punteggio proposto: ${result?.label} (${result?.score}). Confermalo oppure correggi la punta sulla foto.` : stage === 'manual' ? 'Tocca manualmente la punta della freccetta sulla foto.' : instruction}</p>
       <footer>
-        {stage === 'camera' && <button type="button" className="camera-reader-capture" onClick={captureCalibration} disabled={!!error}><Camera size={17}/> Foto tavola vuota</button>}
-        {stage === 'emptyReady' && <><button type="button" className="camera-reader-secondary" onClick={()=>{setPhoto('');setPoints([]);setStage('camera');startCamera()}}><RotateCcw size={15}/> Rifai calibrazione</button><button type="button" className="camera-reader-capture" onClick={useEmptyReference}><Check size={16}/> Avvia rilevamento</button></>}
-        {stage === 'waiting' && <button type="button" className="camera-reader-capture" onClick={captureAndDetect} disabled={!!error}><ScanLine size={17}/> Scatta e rileva</button>}
-        {stage === 'analyzing' && <span>Elaborazione sul telefono…</span>}
+        {stage === 'camera' && <button type="button" className="camera-reader-capture" onClick={captureCalibration} disabled={!!error||!cameraReady}><Camera size={17}/> Calibra tavola</button>}
+        {stage === 'emptyReady' && <><button type="button" className="camera-reader-secondary" onClick={()=>{setPhoto('');setPoints([]);setStage('camera')}}><RotateCcw size={15}/> Rifai calibrazione</button><button type="button" className="camera-reader-capture" onClick={useEmptyReference}><Check size={16}/> Avvia rilevamento</button></>}
+        {stage === 'waiting' && <button type="button" className="camera-reader-secondary" onClick={requestManualFrame} disabled={!!error||!cameraReady}><Camera size={16}/> Inserisci manualmente</button>}
         {stage === 'review' && <><button type="button" className="camera-reader-secondary" onClick={()=>setStage('manual')}>Correggi punta</button><button type="button" className="camera-reader-capture" onClick={confirmResult}><Check size={16}/> Conferma {result?.score}</button></>}
-        {stage === 'manual' && <button type="button" className="camera-reader-secondary" onClick={retake}><RotateCcw size={15}/> Scatta di nuovo</button>}
-        {['center','radius','twenty'].includes(stage) && <button type="button" className="camera-reader-secondary" onClick={()=>{setPhoto('');setPoints([]);setStage('camera');startCamera()}}><RotateCcw size={15}/> Rifai foto</button>}
+        {stage === 'manual' && <button type="button" className="camera-reader-secondary" onClick={()=>{setPhoto('');setDetectedPoint(null);setResult(null);setStage('waiting')}}><RotateCcw size={15}/> Torna al rilevamento</button>}
+        {['center','radius','twenty'].includes(stage) && <button type="button" className="camera-reader-secondary" onClick={()=>{setPhoto('');setPoints([]);setStage('camera')}}><RotateCcw size={15}/> Rifai foto</button>}
       </footer>
-      <small>Analisi locale sul dispositivo. Fotocamera fissa e luce stabile aiutano il confronto; verifica sempre il punteggio proposto.</small>
+      <small>Analisi locale sul dispositivo. Fotocamera fissa e luce stabile aiutano il confronto; verifica il punteggio proposto.</small>
     </section>
   </div>;
 }

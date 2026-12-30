@@ -21,7 +21,7 @@ import CameraReader from './CameraReader.jsx';
 
 const BoardScene = React.lazy(() => import('./BoardScene.jsx'));
 function createId(){return globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}-${Math.random().toString(36).slice(2,10)}`}
-function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTurn,total,liveScore,turn,won,turnBust,message,onHit,onUndo,onNext,onBack,tournamentLink,celebrationDismissed,onReplayCelebration}){
+function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTurn,total,liveScore,turn,won,turnBust,message,onHit,onUndo,onNext,onBack,tournamentLink,celebrationDismissed,onReplayCelebration,syncStatus,hasRoom,hasConflict,onRestore}){
  const [zoomTarget,setZoomTarget]=useState('');
  const [cameraOpen,setCameraOpen]=useState(false);
  const [replay,setReplay]=useState(null),[frame,setFrame]=useState(0);
@@ -65,6 +65,7 @@ function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTur
     <small>{teamMode?'2V2 · ':''}{matchMode}</small>
    </div>
   </header>
+  <SyncStatus status={syncStatus} hasRoom={hasRoom} hasConflict={hasConflict} onRestore={onRestore}/>
   <div className="match-board-area">
    <React.Suspense fallback={<div className="canvas-loading">Caricamento bersaglio…</div>}><BoardScene darts={shown} onHit={replay?()=>{}:onHit} zoomTarget={zoomTarget} replay={!!replay}/></React.Suspense>
    <div className="match-info-strip"><div className="match-darts-row" aria-label="Lanci di questo turno"><div className="match-darts-chips">
@@ -117,7 +118,12 @@ function HomeScreen({onStart,onStats,onSettings,onTournament,onRooms,roomName,mo
 function RoomGateScreen({motion,busy,error,onCreate,onJoin}){
  return <main className="game-menu home-menu room-gate-page"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="room-gate-shell"><header className="room-gate-head"><h1>GIOCA NELLA<br/><em>TUA STANZA</em><span className="title-dot">.</span></h1><p>Ogni stanza ha i propri giocatori, risultati e tornei. Entra con un codice invito oppure crea uno spazio per il tuo gruppo.</p></header><section className="room-gate-card"><div className="room-gate-card-head"><span>01 — SCEGLI COME INIZIARE</span><small>CODICE INVITO O NUOVA STANZA</small></div><RoomsPanel hideIntro rooms={[]} activeRoomId={null} activePlayersCount={0} activeStatsCount={0} multiRoomReady={true} busy={busy} onSelect={()=>{}} onCreate={onCreate} onJoin={onJoin} onRename={async()=>({ok:false})} onLeave={async()=>({ok:false})}/>{error&&<p className="room-error" role="alert">{error}</p>}</section></section></main>;
 }
-function MenuSubpage({title,onBack,children,motion,wide=false}){return <main className="game-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><div className="back-button-fixed floating-back"><BackButton onClick={onBack} ariaLabel="Torna alla home"/></div><section className={'submenu-content '+(wide?'submenu-content-wide':'')}><h1 className="submenu-title">{title}<span className="title-dot">.</span></h1>{children}</section></main>}
+function SyncStatus({status,hasRoom,hasConflict,onRestore}){
+ const labels={syncing:'Connessione alla stanza…',pending:'Modifiche in attesa di salvataggio',saving:'Salvataggio…',saved:'Salvato nella stanza',error:'Salvataggio non riuscito · nuovo tentativo automatico',conflict:'Conflitto: la stanza è cambiata su un altro dispositivo',local:'Dati salvati solo su questo dispositivo'};
+ const current=hasRoom?status:'local';
+ return <div className={`sync-status sync-status-${current}`} role={current==='error'||current==='conflict'?'alert':'status'} aria-live="polite"><span className="sync-status-dot" aria-hidden="true"/><span>{labels[current]||labels.syncing}</span>{hasConflict&&<button type="button" className="sync-restore-button" onClick={onRestore}>Ripristina le mie modifiche</button>}</div>;
+}
+function MenuSubpage({title,onBack,children,motion,wide=false,syncStatus,hasRoom,hasConflict,onRestore}){return <main className="game-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><div className="back-button-fixed floating-back"><BackButton onClick={onBack} ariaLabel="Torna alla home"/></div><section className={'submenu-content '+(wide?'submenu-content-wide':'')}><h1 className="submenu-title">{title}<span className="title-dot">.</span></h1>{syncStatus&&<SyncStatus status={syncStatus} hasRoom={hasRoom} hasConflict={hasConflict} onRestore={onRestore}/>}{children}</section></main>}
 function AbortMatchDialog({onCancel,onConfirm}){return <div className="abort-dialog-backdrop" role="presentation"><section className="abort-dialog" role="alertdialog" aria-modal="true" aria-labelledby="abort-title" aria-describedby="abort-description"><div className="menu-eyebrow"><span/> PARTITA IN CORSO</div><h2 id="abort-title">Annullare la partita?</h2><p id="abort-description">I lanci e il punteggio di questa partita verranno scartati e non finiranno nello storico.</p><div className="abort-dialog-actions"><button className="abort-continue" onClick={onCancel}>CONTINUA PARTITA</button><button className="abort-confirm" onClick={onConfirm}>ANNULLA PARTITA</button></div></section></div>}
 function PinConfirmDialog({title,description,confirmLabel='CONFERMA',busy=false,error='',onCancel,onConfirm}){
  const [pin,setPin]=useState('');
@@ -200,6 +206,36 @@ function PlayerSettings({players,onAdd,onRemove,onRename,notice}){
 }
 function PlayerStatCard({name,stats,onClick}){const average=stats.darts?((stats.scored/stats.darts)*3).toFixed(1):'—';return <button className="stats-player-card" onClick={onClick}><div className="stats-player-heading"><span className="player-initial">{name.trim().charAt(0).toUpperCase()}</span><strong>{name}</strong><span className="player-detail-link">VEDI DETTAGLI <ArrowRight size={13}/></span></div><div className="stats-values"><div><b>{stats.games}</b><span>PARTITE</span></div><div><b>{stats.wins}</b><span>VITTORIE</span></div><div><b>{average}</b><span>MEDIA / 3 DARDI</span></div><div><b>{stats.bestCheckout||'—'}</b><span>MIGLIOR CHECKOUT</span></div></div></button>}
 function MatchHistoryCard({match,onClick,player}){const result=match.results?.[player],isWinner=player&&(match.winners?.includes(player)||match.winner===player);return <button type="button" className="history-card history-card-button" onClick={onClick}><div className="history-main"><div className="history-result"><strong>{player?(isWinner?'VITTORIA':'PARTITA'):(match.winnerTeam||match.winner)}</strong><span>{player&&result?`${result.points} PUNTI · ${result.darts} LANCI`:player?'APRI DETTAGLI':match.winnerTeam?'SQUADRA VINCITRICE':'VINCITORE'}</span></div><div className="history-meta"><b>{match.teamMode?'SQUADRE · ':''}{match.mode} · DOPPIO OUT</b><span>{new Date(match.date).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})}</span></div><div className="history-checkout"><b>{player&&!isWinner?'—':match.checkout}</b><span>CHECKOUT</span></div></div><div className="history-players">GIOCATORI: {(match.players||[]).join(' · ')} <i/> {match.throws} LANCI <ArrowRight size={14}/></div></button>}
+function MatchHistoryArchive({history,tournaments,onOpenMatch}){
+ const [query,setQuery]=useState(''),[player,setPlayer]=useState(''),[mode,setMode]=useState(''),[tournamentId,setTournamentId]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
+ const playerOptions=useMemo(()=>[...new Set(history.flatMap(match=>match.players||[]))].sort((a,b)=>a.localeCompare(b,'it')),[history]);
+ const tournamentNames=new Map(tournaments.map(item=>[item.id,item.name]));
+ const tournamentOptions=useMemo(()=>[...new Set(history.map(match=>match.tournamentLink?.tournamentId).filter(Boolean))].map(id=>({id,name:tournamentNames.get(id)||'Torneo archiviato'})).sort((a,b)=>a.name.localeCompare(b.name,'it')),[history,tournaments]);
+ const filtered=useMemo(()=>{
+  const term=query.trim().toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  return history.filter(match=>{
+   const parsedDate=new Date(match.date);
+   const date=Number.isNaN(parsedDate.getTime())?'':[parsedDate.getFullYear(),String(parsedDate.getMonth()+1).padStart(2,'0'),String(parsedDate.getDate()).padStart(2,'0')].join('-');
+   const haystack=[...(match.players||[]),match.winner,match.winnerTeam,tournamentNames.get(match.tournamentLink?.tournamentId)].filter(Boolean).join(' ').toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+   return (!term||haystack.includes(term))&&(!player||(match.players||[]).includes(player))&&(!mode||String(match.mode)===mode)&&(!tournamentId||(match.tournamentLink?.tournamentId||'')===tournamentId)&&(!fromDate||date>=fromDate)&&(!toDate||date<=toDate);
+  });
+ },[history,query,player,mode,tournamentId,fromDate,toDate,tournaments]);
+ const reset=()=>{setQuery('');setPlayer('');setMode('');setTournamentId('');setFromDate('');setToDate('')};
+ const hasFilters=!!(query||player||mode||tournamentId||fromDate||toDate);
+ return <>
+  <div className="history-filter-panel" role="search" aria-label="Filtra lo storico partite">
+   <label className="history-search-field">Cerca<input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Giocatore, vincitore o torneo"/></label>
+   <label>Giocatore<select value={player} onChange={event=>setPlayer(event.target.value)}><option value="">Tutti</option>{playerOptions.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+   <label>Modalità<select value={mode} onChange={event=>setMode(event.target.value)}><option value="">Tutte</option><option value="301">301</option><option value="501">501</option></select></label>
+   <label>Torneo<select value={tournamentId} onChange={event=>setTournamentId(event.target.value)}><option value="">Tutti</option>{tournamentOptions.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+   <label>Dal<input type="date" value={fromDate} max={toDate||undefined} onChange={event=>setFromDate(event.target.value)}/></label>
+   <label>Al<input type="date" value={toDate} min={fromDate||undefined} onChange={event=>setToDate(event.target.value)}/></label>
+   {hasFilters&&<button type="button" className="history-filter-reset" onClick={reset}>Azzera filtri</button>}
+  </div>
+  <div className="history-filter-summary" role="status">{filtered.length} {filtered.length===1?'partita trovata':'partite trovate'} su {history.length}</div>
+  {filtered.length?<div className="stats-history-list">{filtered.map(match=><MatchHistoryCard key={match.id} match={match} onClick={()=>onOpenMatch(match)}/>)}</div>:<p className="history-empty stats-empty-history">{hasFilters?'Nessuna partita corrisponde ai filtri selezionati.':'Le partite completate appariranno qui.'}</p>}
+ </>;
+}
 function MatchDetail({match,onBack,onRematch,motion}){
  const details=(match.players||[]).map(player=>{const darts=(match.dartLog||[]).filter(d=>d.player===player),rounds=getPlayerRoundScores(match.dartLog,player),points=rounds.reduce((sum,value)=>sum+value,0);return {player,darts,rounds,points,team:match.teams?.find(team=>team.players.includes(player))?.name,average:darts.length?(points/darts.length*3).toFixed(1):'—',best:rounds.length?Math.max(...rounds):0,hundreds:rounds.filter(v=>v>=100).length,oneForties:rounds.filter(v=>v>=140).length,oneEighties:rounds.filter(v=>v===180).length,misses:darts.filter(d=>d.zone==='miss').length}});
  const hasLog=!!match.dartLog?.length;
@@ -237,6 +273,7 @@ function App(){
  const [roomBusy,setRoomBusy]=useState(false);
  const [roomLoading,setRoomLoading]=useState(true);
  const [roomError,setRoomError]=useState('');
+ const [syncStatus,setSyncStatus]=useState('syncing');
  const [cloudReady,setCloudReady]=useState(false);
  const skipCloudWrite=useRef(false);
  const saveTimerRef=useRef(null);
@@ -325,14 +362,14 @@ function App(){
  const openSharedRoom=useCallback(async(id,{seed=null,keepScreen=false}={})=>{
   if(!supabase)throw new Error('Configurazione Supabase mancante.');
   cancelPendingSave();
-  setRoomLoading(true);setRoomError('');await ensureAnonymousSession();
+  setRoomLoading(true);setSyncStatus('syncing');setRoomError('');await ensureAnonymousSession();
   let row;
   if(seed){const {data,error}=await supabase.from('darts_room_state').upsert({room_id:id,...seed,updated_at:new Date().toISOString()},{onConflict:'room_id'}).select().single();if(error)throw error;row=data}
   else{const {data,error}=await supabase.from('darts_room_state').select('*').eq('room_id',id).single();if(error)throw error;row=data}
   roomRevision.current=Number(row.revision||0);skipCloudWrite.current=true;
   const state=acceptCloudRow(row);
   try{localStorage.setItem('darts.roomId',id)}catch{}
-  setRoomId(id);setCloudReady(true);setRoomLoading(false);
+  setRoomId(id);setCloudReady(true);setRoomLoading(false);setSyncStatus('saved');
   if(!keepScreen)setScreen(state.activeMatch?'game':'home');
  },[acceptCloudRow,cancelPendingSave]);
  const fetchMyRooms=useCallback(async()=>{
@@ -396,10 +433,12 @@ function App(){
  },[roomId,players.length,matchHistory.length]);
  const persistCloudPayload=useCallback(async(targetRoomId,payload)=>{
   if(!targetRoomId||!payload||!supabase||resetInProgress.current)return false;
+  setSyncStatus('saving');
   dirtySaveRef.current=false;
   const {data,error}=await supabase.rpc('save_darts_room_state',{p_room_id:targetRoomId,p_expected_revision:roomRevision.current,p_state:payload});
   if(error){
    dirtySaveRef.current=true;
+   setSyncStatus('error');
    setRoomError('Salvataggio non riuscito: '+error.message+' (nuovo tentativo tra poco)');
    if(!retryTimerRef.current){
     retryTimerRef.current=setTimeout(()=>{retryTimerRef.current=null;if(dirtySaveRef.current&&latestSaveRef.current)persistCloudPayload(latestSaveRef.current.roomId,latestSaveRef.current.payload)},3000);
@@ -408,10 +447,11 @@ function App(){
   }
   if(data.saved){
    roomRevision.current=Math.max(roomRevision.current,Number(data.row.revision));
-   setConflictBackup(null);setRoomError('');
+   setConflictBackup(null);setRoomError('');setSyncStatus(dirtySaveRef.current?'pending':'saved');
    return true;
   }
   setConflictBackup({roomId:targetRoomId,payload});
+  setSyncStatus('conflict');
   roomRevision.current=Number(data.row.revision||0);skipCloudWrite.current=true;acceptCloudRow(data.row);
   setRoomError('La stanza è stata aggiornata da un altro dispositivo. Puoi ripristinare le tue modifiche locali se necessario.');
   return false;
@@ -419,7 +459,6 @@ function App(){
  const restoreConflictBackup=useCallback(async()=>{
   if(!conflictBackup||conflictBackup.roomId!==roomId)return;
   const backup=conflictBackup;
-  setConflictBackup(null);
   const ok=await persistCloudPayload(backup.roomId,backup.payload);
   if(ok){skipCloudWrite.current=true;applyRoomSnapshot(readRoomState(backup.payload))}
  },[conflictBackup,roomId,persistCloudPayload,applyRoomSnapshot]);
@@ -428,6 +467,7 @@ function App(){
   latestSaveRef.current={roomId,payload:roomPayload};
   if(skipCloudWrite.current){skipCloudWrite.current=false;dirtySaveRef.current=false;return}
   dirtySaveRef.current=true;
+  setSyncStatus('pending');
   cancelPendingSave();
   const delay=won?0:350;
   saveTimerRef.current=setTimeout(()=>{
@@ -644,7 +684,7 @@ function App(){
  function togglePlayer(name,limit=Infinity){setSelectedPlayers(current=>current.includes(name)?current.length>1?current.filter(player=>player!==name):current:current.length<limit?[...current,name]:current)}
  if(screen==='gate')return <RoomGateScreen motion={motion} busy={roomBusy||roomLoading} error={roomError} onCreate={async name=>{const res=await createRoom(name);if(res?.ok)setScreen('rooms');return res}} onJoin={async code=>{const res=await joinRoomByCode(code);if(res?.ok)setScreen('home');return res}}/>;
  if(screen==='home')return <HomeScreen motion={motion} roomLoading={roomLoading} roomError={roomError} onRetry={autoJoinSharedRoom} onStart={beginSetup} onStats={()=>setScreen('stats')} onSettings={()=>setScreen('settings')} onTournament={()=>setScreen('tournament')} onRooms={()=>setScreen('rooms')} roomName={activeRoomName}/>;
- if(screen==='rooms')return <MenuSubpage title="STANZE" kicker="GIOCATORI E STATISTICHE ISOLATI" motion={motion} onBack={()=>setScreen('home')} wide><RoomsPanel rooms={rooms} activeRoomId={roomId} activePlayersCount={players.length} activeStatsCount={matchHistory.length} multiRoomReady={multiRoomReady} busy={roomBusy||roomLoading} onSelect={selectRoom} onCreate={createRoom} onJoin={joinRoomByCode} onRename={renameRoomById} onRotateCode={rotateRoomCodeById} onLeave={leaveRoomById}/>{roomError&&<p className="room-error" role="alert">{roomError}</p>}</MenuSubpage>;
+ if(screen==='rooms')return <MenuSubpage title="STANZE" kicker="GIOCATORI E STATISTICHE ISOLATI" motion={motion} onBack={()=>setScreen('home')} wide syncStatus={syncStatus} hasRoom={!!roomId&&cloudReady} hasConflict={!!conflictBackup&&conflictBackup.roomId===roomId} onRestore={restoreConflictBackup}><RoomsPanel rooms={rooms} activeRoomId={roomId} activePlayersCount={players.length} activeStatsCount={matchHistory.length} multiRoomReady={multiRoomReady} busy={roomBusy||roomLoading} onSelect={selectRoom} onCreate={createRoom} onJoin={joinRoomByCode} onRename={renameRoomById} onRotateCode={rotateRoomCodeById} onLeave={leaveRoomById}/>{roomError&&<p className="room-error" role="alert">{roomError}</p>}</MenuSubpage>;
  if(screen==='tournament')return <MenuSubpage title="TORNEO" kicker={activeRoomName?`ELIMINAZIONE DIRETTA · ${activeRoomName.toUpperCase()}`:"ELIMINAZIONE DIRETTA"} motion={motion} onBack={()=>setScreen('home')} wide><div className="tournament-dashboard"><TournamentPanel key={focusedTournament||'default'} players={players} tournaments={tournaments} initialId={focusedTournament} onCreate={data=>{const id=createId(),t=createTournament({id,...data});setTournaments(old=>[t,...old]);return id}} onUpdate={(id,data)=>setTournaments(old=>old.map(t=>t.id===id?updateTournament(t,data):t))} onDelete={id=>{setTournaments(old=>old.filter(t=>t.id!==id));setFocusedTournament(cur=>cur===id?null:cur)}} onPlay={(t,m)=>{setFocusedTournament(t.id);startMatch(t.mode,[m.a,m.b],false,{tournamentId:t.id,matchId:m.id})}}/></div></MenuSubpage>;
  if(screen==='setup')return <SetupScreen players={players} selectedPlayers={selectedPlayers} onToggle={togglePlayer} onStart={startMatch} onBack={()=>setScreen('home')} onGoSettings={()=>setScreen('settings')} roomName={activeRoomName} motion={motion}/>;
  if(screen==='stats'){
@@ -662,14 +702,14 @@ function App(){
      <div className="stats-player-grid">{names.length?names.map(name=><PlayerStatCard key={name} name={name} stats={playerStats[name]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} onClick={()=>{setSelectedPlayer(name);setStatsTab('players');setScreen('playerStats')}}/>):<p className="empty-players">Aggiungi giocatori in Impostazioni per iniziare.</p>}</div>
     </section>:<section className="stats-tab-panel" aria-label="Storico partite">
      <header className="stats-panel-heading"><div><span>ARCHIVIO</span><h2>Storico partite</h2><p>Apri una partita per consultare il riepilogo completo.</p></div><b>{matchHistory.length.toString().padStart(2,'0')} PARTITE</b></header>
-     {matchHistory.length?<div className="stats-history-list">{matchHistory.map(match=><MatchHistoryCard key={match.id} match={match} onClick={()=>{setSelectedMatch(match);setMatchDetailReturn('stats');setStatsTab('history');setScreen('matchDetail')}}/>)}</div>:<p className="history-empty stats-empty-history">Le partite completate appariranno qui.</p>}
+     <MatchHistoryArchive history={matchHistory} tournaments={tournaments} onOpenMatch={match=>{setSelectedMatch(match);setMatchDetailReturn('stats');setStatsTab('history');setScreen('matchDetail')}}/>
     </section>}
    </div>
   </MenuSubpage>
  }
  if(screen==='playerStats')return <PlayerAdvancedStats name={selectedPlayer} stats={playerStats[selectedPlayer]||{games:0,wins:0,scored:0,darts:0,bestCheckout:0}} history={matchHistory} tournaments={tournaments} onBack={()=>setScreen('stats')} onMatchClick={match=>{setSelectedMatch(match);setMatchDetailReturn('playerStats');setScreen('matchDetail')}} motion={motion}/>;
  if(screen==='matchDetail'&&selectedMatch)return <MatchDetail match={selectedMatch} onBack={()=>setScreen(matchDetailReturn)} onRematch={()=>{const roster=selectedMatch.teamMode&&selectedMatch.teams?.length?selectedMatch.teams.flatMap(team=>team.players):selectedMatch.players||[];startMatch(selectedMatch.mode,roster,!!selectedMatch.teamMode)}} motion={motion}/>;
- if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker={activeRoomName?`GIOCATORI E PREFERENZE · ${activeRoomName.toUpperCase()}`:"GIOCATORI E PREFERENZE"} motion={motion} onBack={()=>setScreen('home')} wide><div className="settings-dashboard">
+ if(screen==='settings')return <MenuSubpage title="IMPOSTAZIONI" kicker={activeRoomName?`GIOCATORI E PREFERENZE · ${activeRoomName.toUpperCase()}`:"GIOCATORI E PREFERENZE"} motion={motion} onBack={()=>setScreen('home')} wide syncStatus={syncStatus} hasRoom={!!roomId&&cloudReady} hasConflict={!!conflictBackup&&conflictBackup.roomId===roomId} onRestore={restoreConflictBackup}><div className="settings-dashboard">
   <section className="settings-dashboard-card settings-players-card"><div className="settings-dashboard-card-head"><div><span>ROSTER</span><h2>Giocatori</h2><p>Aggiungi, rinomina o rimuovi i giocatori della stanza attiva.</p></div><b>{players.length.toString().padStart(2,'0')}</b></div><PlayerSettings players={players} onAdd={addPlayer} onRemove={removePlayer} onRename={renamePlayer} notice={playerNotice}/></section>
   <div className="settings-dashboard-side"><section className="settings-dashboard-card settings-audio-card"><div className="settings-dashboard-card-head"><div><span>PREFERENZE</span><h2>Audio e aspetto</h2></div></div><div className="settings-list settings-preferences">
    <button type="button" className="setting-row" role="switch" aria-checked={audioSettings.voice} onClick={()=>{if(!audioSettings.voice)testVoice(audioSettings.style).then(ok=>setAudioStatus(ok?'Voce attivata.':'Audio vocale bloccato. Usa Prova voce.'));setAudioSettings(s=>({...s,voice:!s.voice}))}}><span><b>Annunciatore vocale</b><small>Legge il punteggio di ogni lancio</small></span><span className={'switch '+(audioSettings.voice?'switch-on':'')}><i/></span></button>
@@ -688,7 +728,7 @@ function App(){
  const currentTournament=tournamentLink?tournaments.find(t=>t.id===tournamentLink.tournamentId):null;
  const championWin=!!currentTournament&&currentTournament.rounds.at(-1)?.[0]?.id===tournamentLink?.matchId;
  const victoryName=teamMode?(matchTeams[activeTeamIndex]?.name||activePlayer):activePlayer;
- return <main className="match-page">{won&&!celebrationDismissed&&<VictoryCelebration champion={championWin} name={victoryName} subtitle={championWin?currentTournament.name:teamMode?(matchTeams[activeTeamIndex]?.players||[]).join(' · '):null} checkout={matchThrows.at(-1)?.remainingBefore} mode={matchMode} onClose={closeCelebration} onContinue={nextTurn} onRematch={()=>{const roster=teamMode&&matchTeams.length?matchTeams.flatMap(team=>team.players):matchPlayers;setCelebrationDismissed(false);startMatch(matchMode,roster,teamMode)}}/>}{roomError&&<div className="game-sync-error" role="alert"><span>{roomError}</span>{conflictBackup&&conflictBackup.roomId===roomId&&<button type="button" className="board-view-button" onClick={restoreConflictBackup}>Ripristina le mie modifiche</button>}</div>}{showAbortConfirm&&<AbortMatchDialog onCancel={()=>setShowAbortConfirm(false)} onConfirm={abortMatch}/>}<MatchBoardScreen entries={liveEntries} matchMode={matchMode} teamMode={teamMode} activePlayer={activePlayer} darts={darts} lastTurn={lastTurn} total={total} liveScore={liveScore} turn={turn} won={won} turnBust={turnBust} message={message} onHit={hit} onUndo={undo} onNext={nextTurn} onBack={requestExitMatch} tournamentLink={tournamentLink} celebrationDismissed={celebrationDismissed} onReplayCelebration={()=>setCelebrationDismissed(false)}/></main>
+ return <main className="match-page">{won&&!celebrationDismissed&&<VictoryCelebration champion={championWin} name={victoryName} subtitle={championWin?currentTournament.name:teamMode?(matchTeams[activeTeamIndex]?.players||[]).join(' · '):null} checkout={matchThrows.at(-1)?.remainingBefore} mode={matchMode} onClose={closeCelebration} onContinue={nextTurn} onRematch={()=>{const roster=teamMode&&matchTeams.length?matchTeams.flatMap(team=>team.players):matchPlayers;setCelebrationDismissed(false);startMatch(matchMode,roster,teamMode)}}/>}{roomError&&<div className="game-sync-error" role="alert"><span>{roomError}</span>{conflictBackup&&conflictBackup.roomId===roomId&&<button type="button" className="board-view-button" onClick={restoreConflictBackup}>Ripristina le mie modifiche</button>}</div>}{showAbortConfirm&&<AbortMatchDialog onCancel={()=>setShowAbortConfirm(false)} onConfirm={abortMatch}/>}<MatchBoardScreen entries={liveEntries} matchMode={matchMode} teamMode={teamMode} activePlayer={activePlayer} darts={darts} lastTurn={lastTurn} total={total} liveScore={liveScore} turn={turn} won={won} turnBust={turnBust} message={message} onHit={hit} onUndo={undo} onNext={nextTurn} onBack={requestExitMatch} tournamentLink={tournamentLink} celebrationDismissed={celebrationDismissed} onReplayCelebration={()=>setCelebrationDismissed(false)} syncStatus={syncStatus} hasRoom={!!roomId&&cloudReady} hasConflict={!!conflictBackup&&conflictBackup.roomId===roomId} onRestore={restoreConflictBackup}/></main>
 }createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 
 

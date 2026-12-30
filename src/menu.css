@@ -594,3 +594,28 @@ button.setting-row { cursor: pointer; }
 .caller-file-label{position:relative;cursor:pointer;width:max-content}
 .caller-file-label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 .caller-remove{min-height:36px;border-radius:7px;padding:6px 10px;cursor:pointer}
+/* Cloud save state is visible in the match and room screens. */
+.sync-status{position:relative;z-index:5;display:flex;align-items:center;gap:8px;width:fit-content;max-width:min(100%,720px);min-height:30px;margin:10px auto;padding:5px 10px;border:1px solid #ffffff18;border-radius:999px;background:#111510e8;color:#adb4a6;font:10px 'DM Sans',system-ui,sans-serif;line-height:1.35}
+.sync-status-dot{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#a6b29a}
+.sync-status-saved .sync-status-dot{background:#a8dc70;box-shadow:0 0 9px #a8dc7050}
+.sync-status-pending .sync-status-dot,.sync-status-saving .sync-status-dot,.sync-status-syncing .sync-status-dot{background:#e8c66c;animation:sync-pulse 1.2s ease-in-out infinite}
+.sync-status-error,.sync-status-conflict{border-color:#b86c5570;color:#ffd2c6}
+.sync-status-error .sync-status-dot,.sync-status-conflict .sync-status-dot{background:#f18469}
+.sync-status-local .sync-status-dot{background:#8c9aaa}
+.sync-restore-button{margin-left:5px;padding:4px 8px;border:1px solid #d4fc7860;border-radius:999px;background:#22291b;color:#d4fc78;font:600 10px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+.sync-restore-button:hover{background:#303a23}
+.sync-restore-button:focus-visible{outline:2px solid #f1f0eb;outline-offset:2px}
+.match-shell>.sync-status{margin:0 auto 7px}
+@keyframes sync-pulse{50%{opacity:.42}}
+@media(max-width:600px){.sync-status{justify-content:center;flex-wrap:wrap;text-align:center;border-radius:10px}.match-shell>.sync-status{margin:0 10px 6px}}
+.history-filter-panel{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;padding:12px;border:1px solid #ffffff24;background:linear-gradient(110deg,#141816e8,#111413d9)}
+.history-filter-panel>label{display:grid;align-content:start;gap:5px;min-width:0;color:#aab1a4;font:8px 'DM Mono',monospace;letter-spacing:.7px;text-transform:uppercase}
+.history-filter-panel>.history-search-field{grid-column:span 2}
+.history-filter-panel input,.history-filter-panel select{box-sizing:border-box;width:100%;min-width:0;height:36px;padding:0 9px;border:1px solid #ffffff24;border-radius:4px;background:#0e110e;color:#f1f0eb;font:11px 'DM Sans',system-ui,sans-serif;letter-spacing:normal;text-transform:none}
+.history-filter-panel input:focus-visible,.history-filter-panel select:focus-visible{outline:2px solid #d4fc78;outline-offset:2px}
+.history-filter-panel input::placeholder{color:#777f74}
+.history-filter-reset{justify-self:start;align-self:end;min-height:32px;padding:0 10px;border:1px solid #ffffff30;border-radius:4px;background:#1a1d19;color:#d4fc78;font:9px 'DM Mono',monospace;letter-spacing:.5px;text-transform:uppercase;cursor:pointer}
+.history-filter-reset:hover{background:#242a20}
+.history-filter-reset:focus-visible{outline:2px solid #f1f0eb;outline-offset:2px}
+.history-filter-summary{margin:1px 0 -3px;color:#91998c;font:9px 'DM Mono',monospace;letter-spacing:.5px}
+@media(max-width:760px){.history-filter-panel{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.history-filter-panel>.history-search-field{grid-column:1/-1}.history-filter-panel>label{font-size:7px}.history-filter-panel input,.history-filter-panel select{height:40px}.history-filter-reset{grid-column:1/-1}}

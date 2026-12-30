@@ -20,6 +20,7 @@ import LeaderboardPanel from './LeaderboardPanel.jsx';
 import CameraReader from './CameraReader.jsx';
 
 const BoardScene = React.lazy(() => import('./BoardScene.jsx'));
+const BackgroundDartLayer = React.lazy(() => import('./BoardScene.jsx').then(module=>({default:module.BackgroundDartLayer})));
 function createId(){return globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}-${Math.random().toString(36).slice(2,10)}`}
 function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTurn,total,liveScore,turn,won,turnBust,message,onHit,onUndo,onNext,onBack,tournamentLink,celebrationDismissed,onReplayCelebration,syncStatus,hasRoom,hasConflict,onRestore}){
  const [zoomTarget,setZoomTarget]=useState('');
@@ -95,42 +96,19 @@ function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTur
 function LiveScorebar({entries,turn,onBack}){
  return <aside className="live-scorebar" aria-label="Punteggio partita"><div className="live-scorebar-inner"><BackButton className="live-scorebar-back" onClick={onBack} ariaLabel="Torna alla home"/><div className="live-scorebar-entries">{entries.map(entry=><div key={entry.id} className={'live-score-entry '+(entry.active?'live-score-active':'')} aria-current={entry.active?'true':undefined}><span className="live-score-name" title={entry.name}>{entry.name}</span><strong aria-live={entry.active?'polite':'off'}>{entry.score}</strong></div>)}</div><span className="live-score-turn">TURNO <b>{turn}</b></span></div></aside>;
 }
-function drawBackgroundDart(ctx,x,y,angle,scale,opacity=1,wobble=0,showTrail=true){
- ctx.save();ctx.translate(x,y);ctx.rotate(angle+wobble);ctx.scale(scale,scale);ctx.globalAlpha=opacity;
- if(showTrail){const trail=ctx.createLinearGradient(-92,0,-12,0);trail.addColorStop(0,'rgba(212,252,120,0)');trail.addColorStop(.72,'rgba(212,252,120,.08)');trail.addColorStop(1,'rgba(212,252,120,.22)');ctx.strokeStyle=trail;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-92,0);ctx.lineTo(-12,0);ctx.stroke()}
- ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
- ctx.fillStyle='#283027';ctx.strokeStyle='#c2df7a';ctx.lineWidth=.8;
- for(const side of [-1,1]){ctx.beginPath();ctx.moveTo(-35,side*1.5);ctx.lineTo(-59,side*10);ctx.lineTo(-54,side*2);ctx.lineTo(-39,side*.8);ctx.closePath();ctx.fill();ctx.stroke()}
- ctx.shadowBlur=0;ctx.shadowOffsetY=0;
- const shaft=ctx.createLinearGradient(0,-2,0,2);shaft.addColorStop(0,'#c7c4b8');shaft.addColorStop(.5,'#4e504a');shaft.addColorStop(1,'#e1ded1');ctx.strokeStyle=shaft;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-39,0);ctx.lineTo(-13,0);ctx.stroke();
- const barrel=ctx.createLinearGradient(0,-5,0,5);barrel.addColorStop(0,'#eee8d7');barrel.addColorStop(.22,'#87877d');barrel.addColorStop(.5,'#d8d3c4');barrel.addColorStop(.76,'#666860');barrel.addColorStop(1,'#242721');ctx.fillStyle=barrel;ctx.beginPath();ctx.moveTo(-14,-2.5);ctx.lineTo(-10,-4);ctx.lineTo(3,-3.3);ctx.lineTo(8,-2);ctx.lineTo(8,2);ctx.lineTo(3,3.3);ctx.lineTo(-10,4);ctx.lineTo(-14,2.5);ctx.closePath();ctx.fill();
- ctx.strokeStyle='#464841';ctx.lineWidth=.7;for(let ring=-10;ring<=3;ring+=2.2){ctx.beginPath();ctx.moveTo(ring,-3.4);ctx.lineTo(ring,3.4);ctx.stroke()}
- const nose=ctx.createLinearGradient(7,-2,13,2);nose.addColorStop(0,'#b3ad9c');nose.addColorStop(.5,'#f1e7cf');nose.addColorStop(1,'#4b4c46');ctx.fillStyle=nose;ctx.beginPath();ctx.moveTo(7,-2);ctx.lineTo(14,-1);ctx.lineTo(14,1);ctx.lineTo(7,2);ctx.closePath();ctx.fill();
- const point=ctx.createLinearGradient(13,-1,27,1);point.addColorStop(0,'#c8c6bc');point.addColorStop(.5,'#f1eee5');point.addColorStop(1,'#60615c');ctx.strokeStyle=point;ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(27,0);ctx.stroke();ctx.restore();
-}
 function GameBackdrop({motion=true}){
  const canvasRef=useRef(null);
  useEffect(()=>{const canvas=canvasRef.current,ctx=canvas.getContext('2d'),image=new Image();let frame=0,raf=0,start=performance.now(),w=0,h=0,dpr=1;
   image.src='/dartboard-reference.png';
   const resize=()=>{dpr=Math.min(window.devicePixelRatio||1,1.5);w=window.innerWidth;h=window.innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0)};
   const render=now=>{frame++;ctx.clearRect(0,0,w,h);ctx.fillStyle='#080b0b';ctx.fillRect(0,0,w,h);
-   if(image.complete&&image.naturalWidth){const t=motion?(now-start)/1000:0,zoom=motion?1+.018*Math.sin(t*.23):1,diameter=Math.min(h*.94,w*1.08)*zoom,cx=w*(w<650?.76:.72),cy=h*.52;ctx.save();ctx.globalAlpha=.83;ctx.filter=`blur(${Math.max(7,w*.007)}px) brightness(.42) saturate(.72)`;ctx.drawImage(image,cx-diameter/2,cy-diameter/2,diameter,diameter);ctx.restore();
-    const phase=motion?((now-start)/1000)%5.8:0,flightStart=.72,flightDuration=1.62,impactAt=flightStart+flightDuration,targetX=cx+diameter*.13,targetY=cy-diameter*.11,sx=w*.96,sy=h*.88;
-    if(motion&&phase>=flightStart&&phase<impactAt){
-     const raw=(phase-flightStart)/flightDuration,travel=1-Math.pow(1-raw,2.4),arc=diameter*.045,px=sx+(targetX-sx)*travel,py=sy+(targetY-sy)*travel-Math.sin(Math.PI*raw)*arc,vx=targetX-sx,vy=targetY-sy-Math.PI*Math.cos(Math.PI*raw)*arc,angle=Math.atan2(vy,vx),scale=1.02-.24*travel;
-     drawBackgroundDart(ctx,px,py,angle,scale,Math.min(1,raw*7),0);
-    }
-    if(motion&&phase>=impactAt&&phase<4.2){
-     const impactElapsed=phase-impactAt,wobble=Math.sin(impactElapsed*34)*Math.exp(-impactElapsed*5)*.11,angle=Math.atan2(targetY-sy,targetX-sx),scale=.78;
-     drawBackgroundDart(ctx,targetX,targetY,angle,scale,1,wobble,false);
-     if(impactElapsed<.45){const progress=impactElapsed/.45,rad=12+progress*62,grad=ctx.createRadialGradient(targetX,targetY,1,targetX,targetY,rad);grad.addColorStop(0,`rgba(212,252,120,${.26*(1-progress)})`);grad.addColorStop(1,'rgba(212,252,120,0)');ctx.fillStyle=grad;ctx.beginPath();ctx.arc(targetX,targetY,rad,0,Math.PI*2);ctx.fill()}
-    }
+   if(image.complete&&image.naturalWidth){const t=motion?(now-start)/1000:0,zoom=motion?1+.018*Math.sin(t*.23):1,diameter=Math.min(h*.94,w*1.08)*zoom,cx=w*(w<650?.76:.72),cy=h*.52;ctx.save();ctx.globalAlpha=.8;ctx.filter=`blur(${Math.max(2,w*.0025)}px) brightness(.46) saturate(.8)`;ctx.drawImage(image,cx-diameter/2,cy-diameter/2,diameter,diameter);ctx.restore();
    }
    raf=requestAnimationFrame(render)
   };
   resize();window.addEventListener('resize',resize);raf=requestAnimationFrame(render);return()=>{cancelAnimationFrame(raf);window.removeEventListener('resize',resize)}
  },[motion]);
- return <canvas className="menu-video" ref={canvasRef} aria-hidden="true"/>;
+ return <><canvas className="menu-video" ref={canvasRef} aria-hidden="true"/><React.Suspense fallback={null}><BackgroundDartLayer motion={motion}/></React.Suspense></>;
 }
 function MenuButton({number,label,caption,icon,onClick,primary=false}){return <button className={'menu-button '+(primary?'menu-button-primary':'')} onClick={onClick}><span className="menu-button-number">{number}</span><span className="menu-button-icon">{icon}</span><span className="menu-button-copy"><b>{label}</b><small>{caption}</small></span><ArrowRight className="menu-button-arrow" size={18}/></button>}
 function BackButton({onClick,ariaLabel='Torna alla schermata precedente',className=''}){return <button type="button" className={`page-back ${className}`.trim()} onClick={onClick} aria-label={ariaLabel}><span className="page-back-icon"><ArrowLeft size={16}/></span><span>INDIETRO</span></button>}

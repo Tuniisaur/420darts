@@ -3,11 +3,11 @@ import { Canvas, useLoader, useThree, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { scoreBoardPoint, missResult, offBoardPoint, NUMBERS } from './boardScoring.js';
 
-function Dart({d,index,replay}) {
+function Dart({d,index,replay,orientation}) {
   const group=useRef(null),started=useRef(null);
   // Local +Z runs from the flight toward the point. Keep the point on the
   // photographed board and let the barrel and flight project toward camera.
-  const p=d.point, direction=new THREE.Vector3(-p.x*.18,-p.y*.18,-1).normalize(), quat=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),direction);
+  const p=d.point, direction=orientation?new THREE.Vector3(...orientation).normalize():new THREE.Vector3(-p.x*.18,-p.y*.18,-1).normalize(), quat=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),direction);
   const vane=useMemo(()=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([-.004,0,-.265,.004,0,-.265,.012,0,-.29,.028,0,-.355,.028,0,-.373,-.028,0,-.373,-.028,0,-.355,-.012,0,-.29],3));g.setIndex([0,1,2,0,2,3,0,3,4,0,4,5,0,5,6,0,6,7]);g.computeVertexNormals();return g},[]);
   useFrame(({clock})=>{
     if(!group.current)return;
@@ -31,6 +31,44 @@ function Dart({d,index,replay}) {
     {[0,Math.PI/2].map(a=><mesh key={a} geometry={vane} rotation={[0,0,a]} castShadow><meshStandardMaterial color={finish} metalness={.08} roughness={.42} side={THREE.DoubleSide}/></mesh>)}
     <mesh position={[0,0,-.374]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.003,.003, .008,10]}/><meshStandardMaterial color="#b8b5aa" metalness={.45} roughness={.3}/></mesh>
   </group>
+}
+function BackgroundDartCamera(){
+ const {camera,size}=useThree();
+ useLayoutEffect(()=>{camera.left=-size.width/2;camera.right=size.width/2;camera.top=size.height/2;camera.bottom=-size.height/2;camera.position.set(0,0,100);camera.lookAt(0,0,0);camera.updateProjectionMatrix();camera.updateMatrixWorld()},[camera,size.width,size.height]);
+ return null;
+}
+function BackgroundThrows({motion}){
+ const roots=useRef([]),start=useRef(new THREE.Vector3()),target=useRef(new THREE.Vector3()),direction=useRef(new THREE.Vector3()),orientation=useRef(new THREE.Quaternion()),wobbleRotation=useRef(new THREE.Quaternion());
+ const {size}=useThree();
+ useFrame(({clock})=>{
+  const phase=clock.elapsedTime%6.4,diameter=Math.min(size.height*.94,size.width*1.08),modelScale=diameter/1.416,cx=size.width*(size.width<650?.76:.72),cy=size.height*.52,sx=size.width*1.01,sy=size.height*.89,flightDuration=.34;
+  const shots=[{at:.78,x:cx-diameter*.026,y:cy-diameter*.2152},{at:1.55,x:cx,y:cy-diameter*.2168},{at:2.32,x:cx+diameter*.026,y:cy-diameter*.2152}];
+  roots.current.forEach((root,index)=>{
+   if(!root)return;
+   const shot=shots[index],impactAt=shot.at+flightDuration;
+   if(!motion||phase<shot.at||phase>5.85){root.visible=false;return}
+   root.visible=true;
+   const startX=sx-size.width/2,startY=size.height/2-sy,targetX=shot.x-size.width/2,targetY=size.height/2-shot.y,elapsed=phase-shot.at;
+   start.current.set(startX,startY,64);target.current.set(targetX,targetY,0);
+   let tipX,targetZ,tipY,travel,scale,wobble=0,depth=1,fade=phase>5.15?Math.max(0,1-(phase-5.15)/.7):1;
+   if(phase<impactAt){
+    const raw=Math.min(1,Math.max(0,elapsed/flightDuration)),travel=raw*raw*(3-2*raw);
+    const arc=Math.min(7,diameter*.0045),pathVelocity=6*raw*(1-raw);
+    tipX=THREE.MathUtils.lerp(startX,targetX,travel);tipY=THREE.MathUtils.lerp(startY,targetY,travel)-Math.sin(Math.PI*raw)*arc;targetZ=64*(1-travel);
+    direction.current.set((targetX-startX)*pathVelocity,(targetY-startY-Math.PI*Math.cos(Math.PI*raw)*arc)*pathVelocity,-64).normalize();scale=modelScale*.92;
+   }else{
+    const impactElapsed=phase-impactAt,recoil=Math.sin(impactElapsed*35)*Math.exp(-impactElapsed*13)*2.5;
+    tipX=targetX;tipY=targetY;targetZ=0;direction.current.set(targetX-startX,targetY-startY,-64).normalize();wobble=Math.sin(impactElapsed*52)*Math.exp(-impactElapsed*12)*.055;depth=.78+.22*Math.exp(-impactElapsed*15);scale=modelScale*.92;
+    tipX+=direction.current.x*recoil;tipY+=direction.current.y*recoil;targetZ+=direction.current.z*recoil;
+   }
+   root.position.set(tipX,tipY,targetZ);orientation.current.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction.current);wobbleRotation.current.setFromAxisAngle(new THREE.Vector3(1,0,0),wobble);root.quaternion.copy(orientation.current).multiply(wobbleRotation.current);
+   root.scale.set(scale*fade,scale*fade,scale*depth*fade);
+  });
+ });
+ return <>{[0,1,2].map(index=><group key={index} ref={node=>{roots.current[index]=node}}><Dart d={{point:{x:0,y:0,z:0}}} index={index} replay={false} orientation={[0,0,-1]}/></group>)}</>;
+}
+export function BackgroundDartLayer({motion=true}){
+ return <Canvas className="menu-dart-layer" orthographic dpr={[1,1.5]} camera={{position:[0,0,100],near:.1,far:200}} gl={{alpha:true,antialias:true}}><BackgroundDartCamera/><ambientLight intensity={1.8}/><directionalLight position={[-180,230,150]} intensity={2.2}/><pointLight position={[240,-100,100]} intensity={.8} color="#e7c894"/><BackgroundThrows motion={motion}/></Canvas>;
 }
 function Board({darts,onHit,replay}) {
  const image=useLoader(THREE.TextureLoader,'/dartboard-reference.png');

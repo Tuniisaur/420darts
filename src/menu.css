@@ -17,6 +17,7 @@
   pointer-events: none;
 }
 .menu-video { z-index: -3; object-fit: cover; }
+.menu-dart-layer { position: absolute !important; inset: 0; z-index: -3; width: 100% !important; height: 100% !important; pointer-events: none; filter: blur(1.25px) saturate(.78); opacity: .84; }
 .menu-vignette {
   z-index: -2;
   background: linear-gradient(90deg,rgba(6,9,10,.88),rgba(6,9,10,.72) 33%,rgba(6,9,10,.28) 67%,rgba(6,9,10,.42)),linear-gradient(0deg,#070909d9,transparent 23%,transparent 78%,#070909aa),radial-gradient(ellipse at 74% 48%,transparent 13%,#05070755 66%);

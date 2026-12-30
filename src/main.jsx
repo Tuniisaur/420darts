@@ -95,35 +95,46 @@ function MatchBoardScreen({entries,matchMode,teamMode,activePlayer,darts,lastTur
 function LiveScorebar({entries,turn,onBack}){
  return <aside className="live-scorebar" aria-label="Punteggio partita"><div className="live-scorebar-inner"><BackButton className="live-scorebar-back" onClick={onBack} ariaLabel="Torna alla home"/><div className="live-scorebar-entries">{entries.map(entry=><div key={entry.id} className={'live-score-entry '+(entry.active?'live-score-active':'')} aria-current={entry.active?'true':undefined}><span className="live-score-name" title={entry.name}>{entry.name}</span><strong aria-live={entry.active?'polite':'off'}>{entry.score}</strong></div>)}</div><span className="live-score-turn">TURNO <b>{turn}</b></span></div></aside>;
 }
-function GameBackdrop({motion=true,home=false}){
+function drawBackgroundDart(ctx,x,y,angle,scale,opacity=1,wobble=0,showTrail=true){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle+wobble);ctx.scale(scale,scale);ctx.globalAlpha=opacity;
+ if(showTrail){const trail=ctx.createLinearGradient(-92,0,-12,0);trail.addColorStop(0,'rgba(212,252,120,0)');trail.addColorStop(.72,'rgba(212,252,120,.08)');trail.addColorStop(1,'rgba(212,252,120,.22)');ctx.strokeStyle=trail;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-92,0);ctx.lineTo(-12,0);ctx.stroke()}
+ ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+ ctx.fillStyle='#283027';ctx.strokeStyle='#c2df7a';ctx.lineWidth=.8;
+ for(const side of [-1,1]){ctx.beginPath();ctx.moveTo(-35,side*1.5);ctx.lineTo(-59,side*10);ctx.lineTo(-54,side*2);ctx.lineTo(-39,side*.8);ctx.closePath();ctx.fill();ctx.stroke()}
+ ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+ const shaft=ctx.createLinearGradient(0,-2,0,2);shaft.addColorStop(0,'#c7c4b8');shaft.addColorStop(.5,'#4e504a');shaft.addColorStop(1,'#e1ded1');ctx.strokeStyle=shaft;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-39,0);ctx.lineTo(-13,0);ctx.stroke();
+ const barrel=ctx.createLinearGradient(0,-5,0,5);barrel.addColorStop(0,'#eee8d7');barrel.addColorStop(.22,'#87877d');barrel.addColorStop(.5,'#d8d3c4');barrel.addColorStop(.76,'#666860');barrel.addColorStop(1,'#242721');ctx.fillStyle=barrel;ctx.beginPath();ctx.moveTo(-14,-2.5);ctx.lineTo(-10,-4);ctx.lineTo(3,-3.3);ctx.lineTo(8,-2);ctx.lineTo(8,2);ctx.lineTo(3,3.3);ctx.lineTo(-10,4);ctx.lineTo(-14,2.5);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#464841';ctx.lineWidth=.7;for(let ring=-10;ring<=3;ring+=2.2){ctx.beginPath();ctx.moveTo(ring,-3.4);ctx.lineTo(ring,3.4);ctx.stroke()}
+ const nose=ctx.createLinearGradient(7,-2,13,2);nose.addColorStop(0,'#b3ad9c');nose.addColorStop(.5,'#f1e7cf');nose.addColorStop(1,'#4b4c46');ctx.fillStyle=nose;ctx.beginPath();ctx.moveTo(7,-2);ctx.lineTo(14,-1);ctx.lineTo(14,1);ctx.lineTo(7,2);ctx.closePath();ctx.fill();
+ const point=ctx.createLinearGradient(13,-1,27,1);point.addColorStop(0,'#c8c6bc');point.addColorStop(.5,'#f1eee5');point.addColorStop(1,'#60615c');ctx.strokeStyle=point;ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(27,0);ctx.stroke();ctx.restore();
+}
+function GameBackdrop({motion=true}){
  const canvasRef=useRef(null);
- useEffect(()=>{const canvas=canvasRef.current,ctx=canvas.getContext('2d'),image=new Image();let raf=0,start=performance.now(),w=0,h=0,dpr=1;
+ useEffect(()=>{const canvas=canvasRef.current,ctx=canvas.getContext('2d'),image=new Image();let frame=0,raf=0,start=performance.now(),w=0,h=0,dpr=1;
   image.src='/dartboard-reference.png';
   const resize=()=>{dpr=Math.min(window.devicePixelRatio||1,1.5);w=window.innerWidth;h=window.innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0)};
-  const render=now=>{ctx.clearRect(0,0,w,h);ctx.fillStyle='#080b0b';ctx.fillRect(0,0,w,h);
-   if(image.complete&&image.naturalWidth){const elapsed=(now-start)/1000,zoom=motion?1+.012*Math.sin(elapsed*.17):1,diameter=Math.min(h*.94,w*1.08)*zoom,cx=w*(w<650?.76:.72),cy=h*.52;ctx.save();ctx.globalAlpha=.83;ctx.filter=`blur(${Math.max(7,w*.007)}px) brightness(.42) saturate(.72)`;ctx.drawImage(image,cx-diameter/2,cy-diameter/2,diameter,diameter);ctx.restore();
-    if(home&&motion){
-     const sweep=cx+Math.sin(elapsed*.19)*diameter*.42,half=diameter*.3;
-     ctx.save();ctx.beginPath();ctx.arc(cx,cy,diameter*.48,0,Math.PI*2);ctx.clip();
-     const light=ctx.createLinearGradient(sweep-half,cy,sweep+half,cy);light.addColorStop(0,'rgba(212,252,120,0)');light.addColorStop(.5,'rgba(212,252,120,.075)');light.addColorStop(1,'rgba(212,252,120,0)');ctx.fillStyle=light;ctx.fillRect(cx-diameter*.5,cy-diameter*.5,diameter,diameter);
-     const glow=ctx.createRadialGradient(sweep,cy-diameter*.08,0,sweep,cy-diameter*.08,diameter*.36);glow.addColorStop(0,'rgba(224,255,170,.075)');glow.addColorStop(1,'rgba(224,255,170,0)');ctx.fillStyle=glow;ctx.fillRect(cx-diameter*.5,cy-diameter*.5,diameter,diameter);ctx.restore();
-    }else if(!home&&motion){
-     const phase=elapsed%5.8,travel=Math.max(0,Math.min(1,(phase-.7)/2.05));
-     if(phase>.7&&phase<3.0){const sx=w*.96,sy=h*.88,px=sx+(cx-sx)*travel,py=sy+(cy-sy)*travel,ang=Math.atan2(cy-sy,cx-sx);ctx.save();ctx.translate(px,py);ctx.rotate(ang);ctx.shadowBlur=18;ctx.shadowColor='#d4fc78';ctx.strokeStyle='#d7d1bf';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-65,0);ctx.lineTo(3,0);ctx.stroke();ctx.fillStyle='#c8bfaa';ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-1,-4);ctx.lineTo(-1,4);ctx.closePath();ctx.fill();ctx.fillStyle='#d4fc78';ctx.beginPath();ctx.moveTo(-56,-7);ctx.lineTo(-44,0);ctx.lineTo(-56,7);ctx.moveTo(-49,-7);ctx.lineTo(-37,0);ctx.lineTo(-49,7);ctx.fill();ctx.restore()}
-     if(phase>2.7&&phase<3.4){const pulse=(phase-2.7)/.7,rad=16+78*pulse,grad=ctx.createRadialGradient(cx,cy,1,cx,cy,rad);grad.addColorStop(0,`rgba(212,252,120,${.33*(1-pulse)})`);grad.addColorStop(1,'rgba(212,252,120,0)');ctx.fillStyle=grad;ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fill()}
+  const render=now=>{frame++;ctx.clearRect(0,0,w,h);ctx.fillStyle='#080b0b';ctx.fillRect(0,0,w,h);
+   if(image.complete&&image.naturalWidth){const t=motion?(now-start)/1000:0,zoom=motion?1+.018*Math.sin(t*.23):1,diameter=Math.min(h*.94,w*1.08)*zoom,cx=w*(w<650?.76:.72),cy=h*.52;ctx.save();ctx.globalAlpha=.83;ctx.filter=`blur(${Math.max(7,w*.007)}px) brightness(.42) saturate(.72)`;ctx.drawImage(image,cx-diameter/2,cy-diameter/2,diameter,diameter);ctx.restore();
+    const phase=motion?((now-start)/1000)%5.8:0,flightStart=.72,flightDuration=1.62,impactAt=flightStart+flightDuration,targetX=cx+diameter*.13,targetY=cy-diameter*.11,sx=w*.96,sy=h*.88;
+    if(motion&&phase>=flightStart&&phase<impactAt){
+     const raw=(phase-flightStart)/flightDuration,travel=1-Math.pow(1-raw,2.4),arc=diameter*.045,px=sx+(targetX-sx)*travel,py=sy+(targetY-sy)*travel-Math.sin(Math.PI*raw)*arc,vx=targetX-sx,vy=targetY-sy-Math.PI*Math.cos(Math.PI*raw)*arc,angle=Math.atan2(vy,vx),scale=1.02-.24*travel;
+     drawBackgroundDart(ctx,px,py,angle,scale,Math.min(1,raw*7),0);
+    }
+    if(motion&&phase>=impactAt&&phase<4.2){
+     const impactElapsed=phase-impactAt,wobble=Math.sin(impactElapsed*34)*Math.exp(-impactElapsed*5)*.11,angle=Math.atan2(targetY-sy,targetX-sx),scale=.78;
+     drawBackgroundDart(ctx,targetX,targetY,angle,scale,1,wobble,false);
+     if(impactElapsed<.45){const progress=impactElapsed/.45,rad=12+progress*62,grad=ctx.createRadialGradient(targetX,targetY,1,targetX,targetY,rad);grad.addColorStop(0,`rgba(212,252,120,${.26*(1-progress)})`);grad.addColorStop(1,'rgba(212,252,120,0)');ctx.fillStyle=grad;ctx.beginPath();ctx.arc(targetX,targetY,rad,0,Math.PI*2);ctx.fill()}
     }
    }
-   if(motion)raf=requestAnimationFrame(render);
+   raf=requestAnimationFrame(render)
   };
-  const handleResize=()=>{resize();if(!motion)render(performance.now())};
-  const handleImageLoad=()=>{if(!motion)render(performance.now())};
-  resize();window.addEventListener('resize',handleResize);image.addEventListener('load',handleImageLoad,{once:true});render(performance.now());return()=>{cancelAnimationFrame(raf);window.removeEventListener('resize',handleResize);image.removeEventListener('load',handleImageLoad)}
- },[motion,home]);
+  resize();window.addEventListener('resize',resize);raf=requestAnimationFrame(render);return()=>{cancelAnimationFrame(raf);window.removeEventListener('resize',resize)}
+ },[motion]);
  return <canvas className="menu-video" ref={canvasRef} aria-hidden="true"/>;
 }
 function MenuButton({number,label,caption,icon,onClick,primary=false}){return <button className={'menu-button '+(primary?'menu-button-primary':'')} onClick={onClick}><span className="menu-button-number">{number}</span><span className="menu-button-icon">{icon}</span><span className="menu-button-copy"><b>{label}</b><small>{caption}</small></span><ArrowRight className="menu-button-arrow" size={18}/></button>}
 function BackButton({onClick,ariaLabel='Torna alla schermata precedente',className=''}){return <button type="button" className={`page-back ${className}`.trim()} onClick={onClick} aria-label={ariaLabel}><span className="page-back-icon"><ArrowLeft size={16}/></span><span>INDIETRO</span></button>}
-function HomeScreen({onStart,onStats,onSettings,onTournament,onRooms,roomName,motion,roomLoading,roomError,onRetry}){return <main className="game-menu home-menu"><GameBackdrop motion={motion} home/><div className="menu-vignette"/><div className="menu-grain"/><section className="menu-content"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><div className="menu-options"><MenuButton number="01" label="NUOVA PARTITA" caption="301 O 501 · DOPPIO OUT" icon={<Play size={17} fill="currentColor"/>} onClick={onStart} primary/><MenuButton number="02" label="STATISTICHE" caption="GIOCATORI E STORICO" icon={<BarChart3 size={17}/>} onClick={onStats}/><MenuButton number="03" label="TORNEO" caption="ELIMINAZIONE DIRETTA" icon={<Trophy size={17}/>} onClick={onTournament}/><MenuButton number="04" label="IMPOSTAZIONI" caption="GIOCATORI E PREFERENZE" icon={<Settings size={17}/>} onClick={onSettings}/><MenuButton number="05" label="STANZE" caption={roomName||"GESTISCI LE STANZE"} icon={<Crosshair size={17}/>} onClick={onRooms}/></div>{(roomLoading||roomError)&&<div className={'room-status '+(roomError?'room-status-error':'')} role="status"><span>{roomLoading?'SINCRONIZZAZIONE DELLA SALA…':roomError}</span>{roomError&&<button onClick={onRetry}>RIPROVA</button>}</div>}</section></main>}
+function HomeScreen({onStart,onStats,onSettings,onTournament,onRooms,roomName,motion,roomLoading,roomError,onRetry}){return <main className="game-menu home-menu"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="menu-content"><h1>420<br/><em>DARTS</em><span className="title-dot">.</span></h1><div className="menu-options"><MenuButton number="01" label="NUOVA PARTITA" caption="301 O 501 · DOPPIO OUT" icon={<Play size={17} fill="currentColor"/>} onClick={onStart} primary/><MenuButton number="02" label="STATISTICHE" caption="GIOCATORI E STORICO" icon={<BarChart3 size={17}/>} onClick={onStats}/><MenuButton number="03" label="TORNEO" caption="ELIMINAZIONE DIRETTA" icon={<Trophy size={17}/>} onClick={onTournament}/><MenuButton number="04" label="IMPOSTAZIONI" caption="GIOCATORI E PREFERENZE" icon={<Settings size={17}/>} onClick={onSettings}/><MenuButton number="05" label="STANZE" caption={roomName||"GESTISCI LE STANZE"} icon={<Crosshair size={17}/>} onClick={onRooms}/></div>{(roomLoading||roomError)&&<div className={'room-status '+(roomError?'room-status-error':'')} role="status"><span>{roomLoading?'SINCRONIZZAZIONE DELLA SALA…':roomError}</span>{roomError&&<button onClick={onRetry}>RIPROVA</button>}</div>}</section></main>}
 function RoomGateScreen({motion,busy,error,onCreate,onJoin}){
  return <main className="game-menu home-menu room-gate-page"><GameBackdrop motion={motion}/><div className="menu-vignette"/><div className="menu-grain"/><section className="room-gate-shell"><header className="room-gate-head"><h1>GIOCA NELLA<br/><em>TUA STANZA</em><span className="title-dot">.</span></h1><p>Ogni stanza ha i propri giocatori, risultati e tornei. Entra con un codice invito oppure crea uno spazio per il tuo gruppo.</p></header><section className="room-gate-card"><div className="room-gate-card-head"><span>01 — SCEGLI COME INIZIARE</span><small>CODICE INVITO O NUOVA STANZA</small></div><RoomsPanel hideIntro rooms={[]} activeRoomId={null} activePlayersCount={0} activeStatsCount={0} multiRoomReady={true} busy={busy} onSelect={()=>{}} onCreate={onCreate} onJoin={onJoin} onRename={async()=>({ok:false})} onLeave={async()=>({ok:false})}/>{error&&<p className="room-error" role="alert">{error}</p>}</section></section></main>;
 }
